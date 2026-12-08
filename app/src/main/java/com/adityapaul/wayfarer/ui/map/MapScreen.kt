@@ -145,30 +145,15 @@ fun MapScreen(
                     .align(Alignment.TopCenter)
             )
 
-            // Active Navigation Overlay (Top Turn-by-Turn Banner & Speedometer)
+            // Active Navigation Overlay (Off-route re-routing banner)
             ActiveNavigationOverlay(
                 activeRoute = routeState.activeRoute,
                 navigationState = routeState.navigationState,
-                transportMode = routeState.transportMode,
-                currentSpeedFormatted = uiState.currentSpeedFormatted,
-                speedProgress = uiState.speedProgress,
-                speedUnit = uiState.speedUnit,
                 onStopNavigation = { viewModel.stopLiveNavigation() },
                 modifier = Modifier.align(Alignment.TopCenter)
             )
 
-            val hasBottomSheet = uiState.isGeekLogsOpen ||
-                    routeState.isCalculatingRoute ||
-                    routeState.activeRoute != null ||
-                    uiState.selectedPinLocation != null
-
-            val controlsBottomPadding = when {
-                !hasBottomSheet -> 48.dp
-                routeState.isCollapsed -> 100.dp
-                else -> 260.dp
-            }
-
-            // Floating Map Controls (Recenter to GPS location & Settings FAB - Bottom Right Corner)
+            // Floating Map Controls & Speedometer (Anchored at Bottom Right Corner)
             MapControlsOverlay(
                 isLocationPermissionGranted = uiState.isLocationPermissionGranted,
                 isSettingsOpen = uiState.isSettingsOpen,
@@ -195,14 +180,14 @@ fun MapScreen(
                         viewModel.setUserMessage("Current GPS location not available")
                     }
                 },
-                showSpeedometer = uiState.showSpeedometerInFreeDrive && !routeState.navigationState.isNavigating,
+                showSpeedometer = uiState.showSpeedometerInFreeDrive || routeState.navigationState.isNavigating,
                 currentSpeedFormatted = uiState.currentSpeedFormatted,
                 speedProgress = uiState.speedProgress,
                 speedUnit = uiState.speedUnit,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .navigationBarsPadding()
-                    .padding(end = 16.dp, bottom = controlsBottomPadding)
+                    .padding(end = 16.dp, bottom = 48.dp)
             )
 
             // Bottom Sheets: Logs for Geeks, Route Preview Sheet, or Selected Search Place Pin Sheet

@@ -1,9 +1,16 @@
 package com.adityapaul.wayfarer.ui.map.components
 
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,9 +41,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -46,6 +59,7 @@ import com.adityapaul.wayfarer.ui.map.RouteState
 import com.adityapaul.wayfarer.ui.theme.TelemetryLarge
 import com.adityapaul.wayfarer.ui.theme.TelemetryMedium
 import com.adityapaul.wayfarer.ui.theme.TelemetrySmall
+import kotlin.math.sin
 
 @Composable
 fun RoutePreviewSheet(
@@ -320,7 +334,55 @@ fun RoutePreviewSheet(
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(20.dp))
+                        // Trip Progress Card inside Bottom Sheet (When Live Navigating)
+                        if (routeState.navigationState.isNavigating) {
+                            Spacer(modifier = Modifier.height(16.dp))
+
+                            Surface(
+                                shape = RoundedCornerShape(20.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = "TRIP PROGRESS",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+
+                                        Text(
+                                            text = "${routeState.navigationState.formattedRemainingDuration()} left (${routeState.navigationState.formattedRemainingDistance()})",
+                                            style = TelemetrySmall,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+
+                                    Spacer(modifier = Modifier.height(8.dp))
+
+                                    val totalDist = route.distanceMeters.coerceAtLeast(1.0)
+                                    val remainingDist = routeState.navigationState.remainingDistanceMeters.coerceIn(0.0, totalDist)
+                                    val progressRatio = ((totalDist - remainingDist) / totalDist).toFloat().coerceIn(0f, 1f)
+
+                                    ExpressiveWavyProgressBar(
+                                        progress = progressRatio,
+                                        waveColor = MaterialTheme.colorScheme.primary,
+                                        trackColor = MaterialTheme.colorScheme.outlineVariant,
+                                        thumbColor = MaterialTheme.colorScheme.secondary
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(18.dp))
 
                         // Full-width 60.dp Tall Pill CTA Button
                         Button(
@@ -356,5 +418,76 @@ fun RoutePreviewSheet(
                 }
             }
         }
+    }
+}
+
+@Composable
+fun ExpressiveWavyProgressBar(
+    progress: Float,
+    modifier: Modifier = Modifier,
+    waveColor: Color = MaterialTheme.colorScheme.primary,
+    trackColor: Color = MaterialTheme.colorScheme.outlineVariant,
+    thumbColor: Color = MaterialTheme.colorScheme.secondary
+) {
+    val phaseState = rememberInfiniteTransition(label = "WavePhase")
+    val wavePhase by phaseState.animateFloat(
+        initialValue = 0f,
+        targetValue = 2f * Math.PI.toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1400, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "WaveAnimation"
+    )
+
+    Canvas(modifier = modifier.fillMaxWidth().height(26.dp)) {
+        val width = size.width
+        val height = size.height
+        val centerY = height / 2f
+        val progressX = (width * progress.coerceIn(0f, 1f))
+
+        val waveAmplitude = 3.5.dp.toPx()
+        val waveFrequency = 18.dp.toPx()
+
+        // Inactive track (remaining path)
+        drawLine(
+            color = trackColor,
+            start = Offset(progressX, centerY),
+            end = Offset(width, centerY),
+            strokeWidth = 4.dp.toPx(),
+            cap = StrokeCap.Round
+        )
+
+        // Active sine wave path (traveled path)
+        if (progressX > 0) {
+            val wavePath = Path().apply {
+                moveTo(0f, centerY)
+                var x = 0f
+                while (x <= progressX) {
+                    val y = centerY + sin((x / waveFrequency) * 2f * Math.PI.toFloat() + wavePhase) * waveAmplitude
+                    lineTo(x, y)
+                    x += 2f
+                }
+            }
+
+            drawPath(
+                path = wavePath,
+                color = waveColor,
+                style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round)
+            )
+        }
+
+        // Active location thumb at progress position
+        val thumbY = centerY + sin((progressX / waveFrequency) * 2f * Math.PI.toFloat() + wavePhase) * waveAmplitude
+        drawCircle(
+            color = thumbColor,
+            radius = 8.dp.toPx(),
+            center = Offset(progressX, thumbY)
+        )
+        drawCircle(
+            color = Color(0xFF120D18),
+            radius = 3.5.dp.toPx(),
+            center = Offset(progressX, thumbY)
+        )
     }
 }
