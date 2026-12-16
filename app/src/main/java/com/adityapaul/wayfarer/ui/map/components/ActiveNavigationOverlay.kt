@@ -62,7 +62,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -74,6 +73,8 @@ import com.adityapaul.wayfarer.data.route.ManeuverType
 import com.adityapaul.wayfarer.data.route.RouteResult
 import com.adityapaul.wayfarer.data.route.RouteStep
 import com.adityapaul.wayfarer.data.settings.SpeedUnit
+import com.adityapaul.wayfarer.ui.components.CircularIconBadge
+import com.adityapaul.wayfarer.ui.components.CircularIconButton
 import com.adityapaul.wayfarer.ui.map.LiveNavigationState
 import com.adityapaul.wayfarer.ui.theme.TelemetryMedium
 import com.adityapaul.wayfarer.ui.theme.TelemetrySmall
@@ -184,39 +185,32 @@ fun ActiveNavigationOverlay(
                             Spacer(modifier = Modifier.width(8.dp))
 
                             // Voice Guidance Mute / Unmute Button
-                            Surface(
-                                shape = CircleShape,
-                                color = if (isVoiceGuidanceEnabled) {
+                            CircularIconButton(
+                                icon = if (isVoiceGuidanceEnabled) {
+                                    Icons.AutoMirrored.Filled.VolumeUp
+                                } else {
+                                    Icons.AutoMirrored.Filled.VolumeOff
+                                },
+                                contentDescription = if (isVoiceGuidanceEnabled) {
+                                    "Mute Voice Guidance"
+                                } else {
+                                    "Unmute Voice Guidance"
+                                },
+                                onClick = onToggleVoiceGuidance,
+                                size = 42.dp,
+                                iconSize = 20.dp,
+                                containerColor = if (isVoiceGuidanceEnabled) {
                                     MaterialTheme.colorScheme.primaryContainer
                                 } else {
                                     MaterialTheme.colorScheme.surfaceContainerHigh
                                 },
-                                modifier = Modifier
-                                    .size(42.dp)
-                                    .clip(CircleShape)
-                                    .clickable { onToggleVoiceGuidance() }
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = if (isVoiceGuidanceEnabled) {
-                                            Icons.AutoMirrored.Filled.VolumeUp
-                                        } else {
-                                            Icons.AutoMirrored.Filled.VolumeOff
-                                        },
-                                        contentDescription = if (isVoiceGuidanceEnabled) {
-                                            "Mute Voice Guidance"
-                                        } else {
-                                            "Unmute Voice Guidance"
-                                        },
-                                        tint = if (isVoiceGuidanceEnabled) {
-                                            MaterialTheme.colorScheme.onPrimaryContainer
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        },
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                            }
+                                contentColor = if (isVoiceGuidanceEnabled) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                borderColor = null
+                            )
 
                             if (upcomingSteps.size > 1) {
                                 Spacer(modifier = Modifier.width(4.dp))
@@ -358,20 +352,14 @@ private fun ArrivalBanner(
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 14.dp)
         ) {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.onSecondary,
-                modifier = Modifier.size(46.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Default.Flag,
-                        contentDescription = "Arrived",
-                        tint = MaterialTheme.colorScheme.secondary,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-            }
+            CircularIconBadge(
+                icon = Icons.Default.Flag,
+                contentDescription = "Arrived",
+                size = 46.dp,
+                iconSize = 24.dp,
+                containerColor = MaterialTheme.colorScheme.onSecondary,
+                contentColor = MaterialTheme.colorScheme.secondary
+            )
 
             Spacer(modifier = Modifier.width(12.dp))
 
@@ -423,28 +411,22 @@ fun UpcomingStepRow(
             .fillMaxWidth()
             .padding(vertical = 4.dp)
     ) {
-        Surface(
-            shape = CircleShape,
-            color = if (isImmediateNext) {
+        CircularIconBadge(
+            icon = maneuverIconFor(step),
+            contentDescription = null,
+            size = 32.dp,
+            iconSize = 18.dp,
+            containerColor = if (isImmediateNext) {
                 MaterialTheme.colorScheme.primaryContainer
             } else {
                 MaterialTheme.colorScheme.surfaceContainerHigh
             },
-            modifier = Modifier.size(32.dp)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = maneuverIconFor(step),
-                    contentDescription = null,
-                    tint = if (isImmediateNext) {
-                        MaterialTheme.colorScheme.onPrimaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    modifier = Modifier.size(18.dp)
-                )
+            contentColor = if (isImmediateNext) {
+                MaterialTheme.colorScheme.onPrimaryContainer
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
             }
-        }
+        )
 
         Spacer(modifier = Modifier.width(10.dp))
 

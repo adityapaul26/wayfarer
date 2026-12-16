@@ -215,4 +215,26 @@ object NavigationUtils {
             timeText
         }
     }
+
+    fun formatDistance(distanceMeters: Double): String {
+        return if (distanceMeters >= 1000) {
+            String.format(Locale.US, "%.1f km", distanceMeters / 1000.0)
+        } else {
+            "${distanceMeters.toInt()} m"
+        }
+    }
+
+    fun formatDuration(
+        durationSeconds: Double,
+        underOneMinuteText: String = "Less than 1 min"
+    ): String {
+        val totalMinutes = (durationSeconds / 60.0).toInt()
+        val hours = totalMinutes / 60
+        val minutes = totalMinutes % 60
+        return when {
+            hours > 0 -> "${hours}h ${minutes}m"
+            minutes > 0 -> "${minutes} mins"
+            else -> underOneMinuteText
+        }
+    }
 }

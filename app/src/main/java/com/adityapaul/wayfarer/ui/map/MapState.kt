@@ -1,6 +1,7 @@
 package com.adityapaul.wayfarer.ui.map
 
 import android.location.Location
+import com.adityapaul.wayfarer.data.route.NavigationUtils
 import com.adityapaul.wayfarer.data.route.RouteResult
 import com.adityapaul.wayfarer.data.route.RouteStep
 import com.adityapaul.wayfarer.data.route.TransportMode
@@ -9,7 +10,6 @@ import com.adityapaul.wayfarer.data.settings.SpeedUnit
 import com.adityapaul.wayfarer.ui.theme.AppColorPalette
 import com.adityapaul.wayfarer.ui.theme.AppThemeMode
 import org.maplibre.android.geometry.LatLng
-import java.util.Locale
 
 enum class MapStyleType(val displayName: String, val url: String) {
     LIGHT("Light", "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json"),
@@ -53,30 +53,17 @@ data class LiveNavigationState(
     val distanceToManeuverMeters: Double = 0.0,
     val hasArrived: Boolean = false
 ) {
-    fun formattedRemainingDistance(): String {
-        return if (remainingDistanceMeters >= 1000) {
-            String.format(Locale.US, "%.1f km", remainingDistanceMeters / 1000.0)
-        } else {
-            "${remainingDistanceMeters.toInt()} m"
-        }
-    }
+    fun formattedRemainingDistance(): String =
+        NavigationUtils.formatDistance(remainingDistanceMeters)
 
-    fun formattedRemainingDuration(): String {
-        val totalMinutes = (remainingDurationSeconds / 60.0).toInt()
-        val hours = totalMinutes / 60
-        val minutes = totalMinutes % 60
-        return when {
-            hours > 0 -> "${hours}h ${minutes}m"
-            minutes > 0 -> "${minutes} mins"
-            else -> "< 1 min"
-        }
-    }
+    fun formattedRemainingDuration(): String =
+        NavigationUtils.formatDuration(remainingDurationSeconds, underOneMinuteText = "< 1 min")
 
     fun formattedEtaTime(
         now: java.time.LocalDateTime = java.time.LocalDateTime.now(),
         is24Hour: Boolean = false
     ): String {
-        return com.adityapaul.wayfarer.data.route.NavigationUtils.formatEtaClockTime(
+        return NavigationUtils.formatEtaClockTime(
             durationSeconds = remainingDurationSeconds,
             now = now,
             is24Hour = is24Hour

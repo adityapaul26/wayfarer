@@ -5,47 +5,26 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.googlefonts.Font
-import androidx.compose.ui.text.googlefonts.GoogleFont
 import androidx.compose.ui.unit.sp
 import com.adityapaul.wayfarer.R
 
-val fontProvider = GoogleFont.Provider(
-    providerAuthority = "com.google.android.gms.fonts",
-    providerPackage = "com.google.android.gms",
-    certificates = R.array.com_google_android_gms_fonts_certs
-)
-
-val DisplayFont = GoogleFont("Bricolage Grotesque")
 val DisplayFontFamily = FontFamily(
     Font(resId = R.font.bricolage_grotesque, weight = FontWeight.Bold),
     Font(resId = R.font.bricolage_grotesque, weight = FontWeight.ExtraBold),
-    Font(resId = R.font.bricolage_grotesque, weight = FontWeight.Black),
-    Font(googleFont = DisplayFont, fontProvider = fontProvider, weight = FontWeight.Bold),
-    Font(googleFont = DisplayFont, fontProvider = fontProvider, weight = FontWeight.ExtraBold),
-    Font(googleFont = DisplayFont, fontProvider = fontProvider, weight = FontWeight.Black)
+    Font(resId = R.font.bricolage_grotesque, weight = FontWeight.Black)
 )
 
-val BodyFont = GoogleFont("Inter")
 val BodyFontFamily = FontFamily(
     Font(resId = R.font.inter, weight = FontWeight.Normal),
     Font(resId = R.font.inter, weight = FontWeight.Medium),
     Font(resId = R.font.inter, weight = FontWeight.SemiBold),
-    Font(resId = R.font.inter, weight = FontWeight.Bold),
-    Font(googleFont = BodyFont, fontProvider = fontProvider, weight = FontWeight.Normal),
-    Font(googleFont = BodyFont, fontProvider = fontProvider, weight = FontWeight.Medium),
-    Font(googleFont = BodyFont, fontProvider = fontProvider, weight = FontWeight.SemiBold),
-    Font(googleFont = BodyFont, fontProvider = fontProvider, weight = FontWeight.Bold)
+    Font(resId = R.font.inter, weight = FontWeight.Bold)
 )
 
-val MonoFont = GoogleFont("JetBrains Mono")
 val MonoFontFamily = FontFamily(
     Font(resId = R.font.jetbrains_mono, weight = FontWeight.Medium),
     Font(resId = R.font.jetbrains_mono, weight = FontWeight.Bold),
-    Font(resId = R.font.jetbrains_mono, weight = FontWeight.ExtraBold),
-    Font(googleFont = MonoFont, fontProvider = fontProvider, weight = FontWeight.Medium),
-    Font(googleFont = MonoFont, fontProvider = fontProvider, weight = FontWeight.Bold),
-    Font(googleFont = MonoFont, fontProvider = fontProvider, weight = FontWeight.ExtraBold)
+    Font(resId = R.font.jetbrains_mono, weight = FontWeight.ExtraBold)
 )
 
 // Helper Telemetry TextStyles for tabular numeric readouts

@@ -150,24 +150,9 @@ data class RouteResult(
     val transportMode: TransportMode = TransportMode.DRIVING,
     val steps: List<RouteStep> = emptyList()
 ) {
-    fun formattedDistance(): String {
-        return if (distanceMeters >= 1000) {
-            String.format(Locale.US, "%.1f km", distanceMeters / 1000.0)
-        } else {
-            "${distanceMeters.toInt()} m"
-        }
-    }
+    fun formattedDistance(): String = NavigationUtils.formatDistance(distanceMeters)
 
-    fun formattedDuration(): String {
-        val totalMinutes = (durationSeconds / 60.0).toInt()
-        val hours = totalMinutes / 60
-        val minutes = totalMinutes % 60
-        return when {
-            hours > 0 -> "${hours}h ${minutes}m"
-            minutes > 0 -> "${minutes} mins"
-            else -> "Less than 1 min"
-        }
-    }
+    fun formattedDuration(): String = NavigationUtils.formatDuration(durationSeconds)
 
     fun formattedEtaTime(
         now: java.time.LocalDateTime = java.time.LocalDateTime.now(),

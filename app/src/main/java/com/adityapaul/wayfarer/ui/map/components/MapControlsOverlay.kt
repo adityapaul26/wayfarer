@@ -21,8 +21,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
-
 import com.adityapaul.wayfarer.data.settings.SpeedUnit
+import com.adityapaul.wayfarer.ui.components.CircularIconButton
 
 @Composable
 fun MapControlsOverlay(
@@ -50,7 +50,8 @@ fun MapControlsOverlay(
                 speedUnit = speedUnit
             )
         }
-        // Primary "Re-center / My Location" Button: Bold Squircle (18.dp) filled with vibrant secondary accent & dark high-contrast icon tint
+
+        // Primary "Re-center / My Location" Button: Bold Squircle (18.dp)
         Surface(
             shape = RoundedCornerShape(18.dp),
             color = MaterialTheme.colorScheme.secondary,
@@ -80,7 +81,7 @@ fun MapControlsOverlay(
             }
         }
 
-        // Secondary Controls Cluster Capsule (CircleShape, surfaceContainerHigh, 1.5.dp outlineVariant border)
+        // Secondary Controls Cluster Capsule
         Surface(
             shape = CircleShape,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -95,42 +96,33 @@ fun MapControlsOverlay(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier.padding(4.dp)
             ) {
-                // Share Coordinates Button
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .clickable { onShareLocation() }
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Default.Share,
-                            contentDescription = "Share Location Coordinates",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
+                CircularIconButton(
+                    icon = Icons.Default.Share,
+                    contentDescription = "Share Location Coordinates",
+                    onClick = onShareLocation,
+                    size = 48.dp,
+                    iconSize = 20.dp,
+                    borderColor = null
+                )
 
-                Surface(
-                    shape = CircleShape,
-                    color = if (isSettingsOpen) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .clickable { onToggleSettings() }
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Default.Settings,
-                            contentDescription = "Settings",
-                            tint = if (isSettingsOpen) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                }
+                CircularIconButton(
+                    icon = Icons.Default.Settings,
+                    contentDescription = "Settings",
+                    onClick = onToggleSettings,
+                    size = 48.dp,
+                    iconSize = 22.dp,
+                    containerColor = if (isSettingsOpen) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHigh
+                    },
+                    contentColor = if (isSettingsOpen) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    borderColor = null
+                )
             }
         }
     }

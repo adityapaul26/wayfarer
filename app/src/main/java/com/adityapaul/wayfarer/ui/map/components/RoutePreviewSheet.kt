@@ -30,11 +30,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import android.text.format.DateFormat
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.DirectionsBike
-import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -70,6 +67,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.adityapaul.wayfarer.data.route.TransportMode
 import com.adityapaul.wayfarer.data.settings.SpeedUnit
+import com.adityapaul.wayfarer.ui.components.CircularIconBadge
+import com.adityapaul.wayfarer.ui.components.SheetDragHandle
+import com.adityapaul.wayfarer.ui.components.icon
 import com.adityapaul.wayfarer.ui.map.RouteState
 import com.adityapaul.wayfarer.ui.theme.TelemetryLarge
 import com.adityapaul.wayfarer.ui.theme.TelemetryMedium
@@ -150,20 +150,22 @@ fun RoutePreviewSheet(
                     .clickable { onExpandSheet() }
                     .padding(horizontal = 16.dp, vertical = 10.dp)
             ) {
-                Surface(
-                    shape = CircleShape,
-                    color = if (routeState.navigationState.isNavigating) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primaryContainer,
-                    modifier = Modifier.size(38.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Default.Navigation,
-                            contentDescription = "Navigation",
-                            tint = if (routeState.navigationState.isNavigating) MaterialTheme.colorScheme.onSecondary else MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(20.dp)
-                        )
+                CircularIconBadge(
+                    icon = Icons.Default.Navigation,
+                    contentDescription = "Navigation",
+                    size = 38.dp,
+                    iconSize = 20.dp,
+                    containerColor = if (routeState.navigationState.isNavigating) {
+                        MaterialTheme.colorScheme.secondary
+                    } else {
+                        MaterialTheme.colorScheme.primaryContainer
+                    },
+                    contentColor = if (routeState.navigationState.isNavigating) {
+                        MaterialTheme.colorScheme.onSecondary
+                    } else {
+                        MaterialTheme.colorScheme.onPrimaryContainer
                     }
-                }
+                )
 
                 Spacer(modifier = Modifier.width(12.dp))
 
@@ -209,13 +211,7 @@ fun RoutePreviewSheet(
                         .clickable { onToggleCollapseSheet() }
                         .padding(vertical = 2.dp)
                 ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
-                        modifier = Modifier
-                            .width(36.dp)
-                            .height(4.dp)
-                    ) {}
+                    SheetDragHandle()
                     Spacer(modifier = Modifier.width(8.dp))
                     Icon(
                         imageVector = Icons.Default.KeyboardArrowDown,
@@ -296,27 +292,15 @@ fun RoutePreviewSheet(
                                         verticalAlignment = Alignment.CenterVertically,
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
-                                        val modeIcon = when (routeState.transportMode) {
-                                            TransportMode.DRIVING -> Icons.Default.DirectionsCar
-                                            TransportMode.WALKING -> Icons.AutoMirrored.Filled.DirectionsWalk
-                                            TransportMode.CYCLING -> Icons.AutoMirrored.Filled.DirectionsBike
-                                        }
-
                                         // Badge Icon
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = MaterialTheme.colorScheme.onSecondary,
-                                            modifier = Modifier.size(38.dp)
-                                        ) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                Icon(
-                                                    imageVector = modeIcon,
-                                                    contentDescription = routeState.transportMode.displayName,
-                                                    tint = MaterialTheme.colorScheme.secondary,
-                                                    modifier = Modifier.size(20.dp)
-                                                )
-                                            }
-                                        }
+                                        CircularIconBadge(
+                                            icon = routeState.transportMode.icon(),
+                                            contentDescription = routeState.transportMode.displayName,
+                                            size = 38.dp,
+                                            iconSize = 20.dp,
+                                            containerColor = MaterialTheme.colorScheme.onSecondary,
+                                            contentColor = MaterialTheme.colorScheme.secondary
+                                        )
 
                                         Spacer(modifier = Modifier.width(10.dp))
 

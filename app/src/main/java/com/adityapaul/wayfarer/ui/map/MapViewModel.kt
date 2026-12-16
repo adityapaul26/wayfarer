@@ -66,11 +66,7 @@ class MapViewModel(
         }
         userPreferencesRepository?.let { repo ->
             val prefs = repo.getUserPreferences()
-            val initialStyle = when (prefs.themeMode) {
-                AppThemeMode.DARK -> MapStyleType.DARK
-                AppThemeMode.LIGHT -> MapStyleType.LIGHT
-                AppThemeMode.SYSTEM -> if (isSystemDark) MapStyleType.DARK else prefs.mapStyleType
-            }
+            val initialStyle = styleForThemeMode(prefs.themeMode, isSystemDark, prefs.mapStyleType)
             _uiState.update { currentState ->
                 currentState.copy(
                     themeMode = prefs.themeMode,
@@ -121,30 +117,27 @@ class MapViewModel(
             smoothedSpeedMps = 0f
         }
 
-        val speedUnit = currentState.speedUnit
-        val speedInUnit = when (speedUnit) {
-            SpeedUnit.KMH -> smoothedSpeedMps * 3.6f
-            SpeedUnit.MPH -> smoothedSpeedMps * 2.23694f
-        }
-
-        val formattedSpeed = String.format(Locale.US, "%.0f", speedInUnit)
-        val progress = (speedInUnit / speedUnit.maxSpeed).coerceIn(0f, 1f)
+        val (formattedSpeed, progress) = formatSpeedTelemetry(smoothedSpeedMps, currentState.speedUnit)
 
         lastLocation = location
 
         return Triple(smoothedSpeedMps, formattedSpeed, progress)
     }
 
+    private fun formatSpeedTelemetry(speedMps: Float, speedUnit: SpeedUnit): Pair<String, Float> {
+        val speedInUnit = when (speedUnit) {
+            SpeedUnit.KMH -> speedMps * 3.6f
+            SpeedUnit.MPH -> speedMps * 2.23694f
+        }
+        val formatted = String.format(Locale.US, "%.0f", speedInUnit)
+        val progress = (speedInUnit / speedUnit.maxSpeed).coerceIn(0f, 1f)
+        return formatted to progress
+    }
+
     fun setSpeedUnit(speedUnit: SpeedUnit) {
         userPreferencesRepository?.saveSpeedUnit(speedUnit)
         _uiState.update { currentState ->
-            val mps = currentState.currentSpeedMps
-            val speedInUnit = when (speedUnit) {
-                SpeedUnit.KMH -> mps * 3.6f
-                SpeedUnit.MPH -> mps * 2.23694f
-            }
-            val formatted = String.format(Locale.US, "%.0f", speedInUnit)
-            val progress = (speedInUnit / speedUnit.maxSpeed).coerceIn(0f, 1f)
+            val (formatted, progress) = formatSpeedTelemetry(currentState.currentSpeedMps, speedUnit)
 
             currentState.copy(
                 speedUnit = speedUnit,
@@ -336,9 +329,11 @@ class MapViewModel(
         }
     }
 
+    private fun formatGeekTimestamp(): String =
+        SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(Date())
+
     private fun addGeekLog(tag: GeekLogType, title: String, details: String) {
-        val timestamp = SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(Date())
-        val entry = GeekLogEntry(timestamp = timestamp, tag = tag, title = title, details = details)
+        val entry = GeekLogEntry(timestamp = formatGeekTimestamp(), tag = tag, title = title, details = details)
         _uiState.update { currentState ->
             val updatedLogs = (listOf(entry) + currentState.geekLogs).take(30)
             currentState.copy(geekLogs = updatedLogs)
@@ -348,9 +343,8 @@ class MapViewModel(
     fun openGeekLogs() {
         _uiState.update { currentState ->
             if (currentState.geekLogs.isEmpty()) {
-                val timestamp = SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(Date())
                 val initialLog = GeekLogEntry(
-                    timestamp = timestamp,
+                    timestamp = formatGeekTimestamp(),
                     tag = GeekLogType.SYS,
                     title = "LOGS FOR GEEKS INITIALIZED",
                     details = "Developer Telemetry Log Window. Captures HTTP REST requests, GPS satellite metrics, and OSRM geometry calculation parameters."
@@ -1071,14 +1065,22 @@ class MapViewModel(
         }
     }
 
+    private fun styleForThemeMode(
+        themeMode: AppThemeMode,
+        isSystemDark: Boolean,
+        fallback: MapStyleType = MapStyleType.LIGHT
+    ): MapStyleType {
+        return when (themeMode) {
+            AppThemeMode.DARK -> MapStyleType.DARK
+            AppThemeMode.LIGHT -> MapStyleType.LIGHT
+            AppThemeMode.SYSTEM -> if (isSystemDark) MapStyleType.DARK else fallback
+        }
+    }
+
     fun setThemeMode(themeMode: AppThemeMode, isSystemDark: Boolean = false) {
         userPreferencesRepository?.saveThemeMode(themeMode)
         _uiState.update { currentState ->
-            val correspondingStyle = when (themeMode) {
-                AppThemeMode.DARK -> MapStyleType.DARK
-                AppThemeMode.LIGHT -> MapStyleType.LIGHT
-                AppThemeMode.SYSTEM -> if (isSystemDark) MapStyleType.DARK else MapStyleType.LIGHT
-            }
+            val correspondingStyle = styleForThemeMode(themeMode, isSystemDark)
             userPreferencesRepository?.saveMapStyleType(correspondingStyle)
             currentState.copy(
                 themeMode = themeMode,
@@ -1108,14 +1110,11 @@ class MapViewModel(
             currentState.copy(locationUpdateIntervalSeconds = clampedSeconds)
         }
 
-        val timestamp = SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(Date())
-        val logEntry = GeekLogEntry(
-            timestamp = timestamp,
+        addGeekLog(
             tag = GeekLogType.GPS,
             title = "GPS UPDATE INTERVAL SET TO ${clampedSeconds}s",
             details = "Location client update interval changed to ${clampedSeconds * 1000} ms"
         )
-        _uiState.update { it.copy(geekLogs = (listOf(logEntry) + it.geekLogs).take(30)) }
 
         appContext?.let { context ->
             if (_uiState.value.isLocationPermissionGranted) {
