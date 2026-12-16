@@ -28,10 +28,12 @@
 - **Material 3 Expressive Aesthetics**: Obsidian Plum (`#120D18`) & Soft Lilac (`#FAF5FF`) surface tokens, Electric Lavender (`#C699FF`), Acid Lime (`#D8FF72`), & Warm Coral (`#FF9B9B`) semantic pops, 32.dp rounded shapes, and tight-tracked display headers.
 - **Custom Google Fonts Typography**: Bundled zero-latency typography featuring **Bricolage Grotesque** for display headers, **Inter** for street names and place cards, and **JetBrains Mono** for tabular numeric telemetry (`tnum`).
 - **Live Animated Radial Speedometer**: Interactive `88.dp` floating radial gauge with a `240°` animated arc, color shifting dynamically from Acid Lime to Warm Coral at higher speeds (`> 80%` scale). Supports click-to-toggle compact digital pill mode and Metric (`KM/H`) vs. Imperial (`MPH`) units.
+- **Turn-by-Turn Maneuver Guidance & Voice Prompts**: Real-time OSRM step-by-step instructions with directional maneuver banners, secondary `"THEN"` turn previews, expandable turn lists, arrival detection, and spoken **Text-to-Speech** voice guidance with navigation audio focus ducking.
+- **Live ETA Arrival Clock**: Displays real arrival clock time (e.g., `ETA 8:42 PM` / `20:42`), automatically respecting system 12h/24h format with multi-day (`+1d`) support across route previews, collapsed pills, and active navigation.
 - **Multi-Transport Mode Guidance**: Real-time route calculation and turn-by-turn navigation tailored for **Driving (Car)**, **Walking (Foot)**, and **Cycling (Bike)** with mode-specific travel speeds.
 - **Custom Canvas Wavy Progress Scrubber**: Real-time animated sine-wave trip progress scrubber during live navigation (inspired by Android 14/15 Expressive media scrubbers).
 - **One-Tap Coordinate Sharing**: Instantly share your live GPS coordinates or any selected place pin (`22.xxxxxx, 88.xxxxxx`) via Android's native Sharesheet with a universal map link.
-- **Stacked Overlapping Route Cards**: Expressive stacked route preview cards displaying oversized duration readouts (`44.sp`) and high-contrast pill badges.
+- **Stacked Overlapping Route Cards**: Expressive stacked route preview cards displaying oversized duration readouts (`44.sp`), live ETA badges, and high-contrast pill tags.
 - **Adaptive GPS Refresh Controls**: Adjust position update polling from **1 second (High Accuracy)** to **8 seconds (Battery Saver)** via a dedicated M3 slider.
 
 ---
@@ -48,10 +50,13 @@
 - One-tap style switching between **Light** (CARTO Positron), **Dark** (CARTO Dark Matter), and **Libre** vector map tiles.
 - Smooth gesture panning, pinch-to-zoom, and automatic route bounding box camera adjustments (`LatLngBounds`).
 
-### 🧭 Navigation & Speed Telemetry
+### 🧭 Navigation, Voice Guidance & Speed Telemetry
 - Multi-step route planning (Select Origin $\rightarrow$ Select Destination $\rightarrow$ Generate Route).
-- Supports **Driving (Car)**, **Walking (Foot)**, and **Cycling (Bike)** profiles via the OSRM REST API with realistic mode-specific speed calculations.
-- Live navigation state tracking with map-matching, traveled vs. remaining distance, remaining duration, automatic off-route detection, and custom Canvas wavy progress scrubbing.
+- Supports **Driving (Car)**, **Walking (Foot)**, and **Cycling (Bike)** profiles via the OSRM REST API (`steps=true`) with realistic mode-specific speed calculations and expandable turn-by-turn direction previews.
+- **Turn-by-Turn Maneuver HUD**: Top maneuver card with directional turn icons, live distance-to-turn countdown (`m`/`km` or `ft`/`mi`), `"THEN"` upcoming maneuver preview pill, expandable remaining steps drawer, and automatic arrival detection (`<= 25 m`).
+- **Spoken Voice Guidance (TTS)**: Staged `PREVIEW`, `APPROACHING`, and `IMMEDIATE` announcements via Android `TextToSpeech` with `USAGE_ASSISTANCE_NAVIGATION_GUIDANCE` audio ducking, tap-to-repeat prompt, and one-tap mute/unmute control.
+- **Real-Time ETA Clock**: Live arrival clock calculation (`formattedEtaTime`) synced with remaining route duration and system 12h/24h preferences.
+- Live navigation state tracking with map-matching, traveled vs. remaining polyline rendering, 3D tilted navigation camera (`45°`), screen wake-lock (`keepScreenOn`), seamless off-route re-routing, and custom Canvas wavy progress scrubbing.
 - Interactive radial speedometer widget with deadband filtering (`< 0.35 m/s`), Exponential Moving Average smoothing (`alpha = 0.35f`), and compact digital pill mode.
 
 ### 🔍 Search & Geocoding
@@ -63,7 +68,7 @@
 - Large expressive display header (`40.sp` bold title, circular `44.dp` back button).
 - **Theme Mode**: System Default, Light Mode, Dark Mode.
 - **Dynamic Color**: Material You wallpaper-matching on Android 12+ (API 31+).
-- **Speedometer Settings**: Toggle speed units (`KM/H` vs. `MPH`) and show/hide the floating speedometer in Free Drive mode.
+- **Speedometer & Voice Guidance Settings**: Toggle speed units (`KM/H` vs. `MPH`), show/hide the floating speedometer in Free Drive mode, and enable/disable spoken turn-by-turn voice guidance.
 - **GPS Refresh Rate Slider**: Customize hardware position updates between **1s** (maximum responsiveness) and **8s** (battery saving).
 - **Accent Color Palettes**: Pick between 6 custom Material 3 color palettes (*Lavender Purple, Emerald Mint, Sunset Coral, Royal Violet, Amber Sand, Cyan Ocean*).
 
@@ -106,8 +111,9 @@ Wayfarer strictly follows modern Android **MVVM (Model-View-ViewModel)** and **U
                 ├───────────────────────┬────────────────────────┐       │
                 ▼                       ▼                        ▼       │
    ┌───────────────────────┐ ┌────────────────────┐ ┌──────────────────┐ │
-   │     SearchOverlay     │ │ MapControlsOverlay │ │RoutePreviewSheet │ │
-   └───────────────────────┘ └────────────────────┘ └──────────────────┘ │
+   │ SearchOverlay /       │ │ MapControlsOverlay │ │RoutePreviewSheet │ │
+   │ ActiveNavigationOverlay│ └────────────────────┘ └──────────────────┘ │
+   └───────────────────────┘            │                        │       │
                 │                       │                        │       │
                 └───────────────────────┼────────────────────────┴───────┘
                                         │ Observes StateFlow<MapState>
@@ -121,13 +127,14 @@ Wayfarer strictly follows modern Android **MVVM (Model-View-ViewModel)** and **U
           ▼                                                           ▼
 ┌──────────────────┐                                     ┌──────────────────────────┐
 │  LocationClient  │                                     │UserPreferencesRepository │
-│ (Fused Location) │                                     │  & GeocodingRepository   │
+│ & VoiceSpeaker   │                                     │  & Geocoding / RouteRepo │
 └──────────────────┘                                     └──────────────────────────┘
 ```
 
-- **`MapState`**: Single source of truth containing camera position, user location, speed telemetry, search state, active route, transport mode, settings, and developer logs.
-- **`MapViewModel`**: Exposes immutable `StateFlow<MapState>`, manages location subscriptions, applies speed deadband/EMA smoothing, and handles route calculations and user preference persistence.
-- **`UserPreferencesRepository`**: Persists theme modes, color palettes, dynamic colors, speed units, speedometer toggles, and GPS update intervals to disk using `SharedPreferences`.
+- **`MapState`**: Single source of truth containing camera position, user location, speed telemetry, search state, active route, turn-by-turn `LiveNavigationState`, transport mode, voice guidance state, settings, and developer logs.
+- **`MapViewModel`**: Exposes immutable `StateFlow<MapState>`, manages location subscriptions, drives turn-by-turn step progression & voice cue evaluation, applies speed deadband/EMA smoothing, and handles route calculations and user preference persistence.
+- **`AndroidVoiceGuidanceManager` & `TurnVoiceCueTracker`**: Wraps Android `TextToSpeech` with navigation audio focus management and deduplicated staged turn announcements.
+- **`UserPreferencesRepository`**: Persists theme modes, color palettes, dynamic colors, speed units, speedometer toggles, voice guidance preferences, and GPS update intervals to disk using `SharedPreferences`.
 - **`DefaultLocationClient`**: Reactive `callbackFlow` wrapper around `FusedLocationProviderClient` supporting dynamic update interval changes.
 
 ---
@@ -168,16 +175,17 @@ Wayfarer strictly follows modern Android **MVVM (Model-View-ViewModel)** and **U
 
 ## 🧪 Testing
 
-Wayfarer includes a comprehensive unit test suite (`MapViewModelTest.kt`) verifying core business logic:
-- Initial state & speedometer configuration verification
-- Route planning transitions and OSRM route calculations
-- Mode-specific speed and duration calculations (`Drive`, `Walk`, `Cycle`)
+Wayfarer includes a unit test suite (`MapViewModelTest.kt` and `TurnByTurnNavigationTest.kt`, 34 tests) verifying core business logic:
+- Initial state, speedometer configuration, and voice guidance toggle persistence
+- Route planning transitions, OSRM step parsing, and mode-specific durations (`Drive`, `Walk`, `Cycle`)
+- Turn-by-turn maneuver formatting (`ManeuverFormatter`) in Metric and Imperial units
+- Staged voice cue deduplication (`TurnVoiceCueTracker`), step advancement, and arrival detection
+- Real-time ETA arrival clock formatting (`12h`, `24h`, and multi-day `+1d` rollovers)
 - Origin & destination swapping, clearing, and error handling
 - Adaptive GPS refresh rate updates and value clamping (1s–8s)
 - Speedometer unit conversion (`KM/H` vs `MPH`) & preference persistence
 - Search query submission and geocoding response parsing
-- Camera recentering and map style cycling
-- Settings navigation state management
+- Camera recentering, map style cycling, and settings navigation state management
 
 ---
 
