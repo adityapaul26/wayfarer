@@ -71,6 +71,17 @@ data class LiveNavigationState(
             else -> "< 1 min"
         }
     }
+
+    fun formattedEtaTime(
+        now: java.time.LocalDateTime = java.time.LocalDateTime.now(),
+        is24Hour: Boolean = false
+    ): String {
+        return com.adityapaul.wayfarer.data.route.NavigationUtils.formatEtaClockTime(
+            durationSeconds = remainingDurationSeconds,
+            now = now,
+            is24Hour = is24Hour
+        )
+    }
 }
 
 data class RouteState(

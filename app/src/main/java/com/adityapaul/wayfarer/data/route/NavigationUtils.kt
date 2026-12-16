@@ -2,8 +2,13 @@ package com.adityapaul.wayfarer.data.route
 
 import android.location.Location
 import org.maplibre.android.geometry.LatLng
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
+import java.util.Locale
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.roundToLong
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -192,5 +197,22 @@ object NavigationUtils {
             LatLng(currLoc.latitude, currLoc.longitude)
         )
         return (dist / timeDeltaSeconds).toFloat()
+    }
+
+    fun formatEtaClockTime(
+        durationSeconds: Double,
+        now: LocalDateTime = LocalDateTime.now(),
+        is24Hour: Boolean = false
+    ): String {
+        val safeSeconds = durationSeconds.coerceAtLeast(0.0).roundToLong()
+        val arrival = now.plusSeconds(safeSeconds)
+        val pattern = if (is24Hour) "HH:mm" else "h:mm a"
+        val timeText = arrival.format(DateTimeFormatter.ofPattern(pattern, Locale.US))
+        val dayOffset = ChronoUnit.DAYS.between(now.toLocalDate(), arrival.toLocalDate())
+        return if (dayOffset > 0) {
+            "$timeText (+${dayOffset}d)"
+        } else {
+            timeText
+        }
     }
 }

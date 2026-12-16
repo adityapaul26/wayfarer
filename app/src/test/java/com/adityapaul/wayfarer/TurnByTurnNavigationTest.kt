@@ -204,4 +204,43 @@ class TurnByTurnNavigationTest {
         // Duplicate immediate distance suppressed
         assertNull(tracker.evaluateCue(turnStep, 15.0, TransportMode.DRIVING, SpeedUnit.KMH, hasArrived = false))
     }
+
+    @Test
+    fun etaClockTime_formats12Hour24HourAndMultiDayCorrectly() {
+        val baseTime = java.time.LocalDateTime.of(2026, 12, 16, 20, 15, 0)
+
+        // 27 minutes -> 8:42 PM (12h) and 20:42 (24h)
+        assertEquals(
+            "8:42 PM",
+            com.adityapaul.wayfarer.data.route.NavigationUtils.formatEtaClockTime(
+                durationSeconds = 27 * 60.0,
+                now = baseTime,
+                is24Hour = false
+            )
+        )
+        assertEquals(
+            "20:42",
+            com.adityapaul.wayfarer.data.route.NavigationUtils.formatEtaClockTime(
+                durationSeconds = 27 * 60.0,
+                now = baseTime,
+                is24Hour = true
+            )
+        )
+
+        // 5 hours -> crosses midnight -> 1:15 AM (+1d)
+        val route = com.adityapaul.wayfarer.data.route.RouteResult(
+            originName = "A",
+            destinationName = "B",
+            points = emptyList(),
+            distanceMeters = 10000.0,
+            durationSeconds = 5 * 3600.0
+        )
+        assertEquals("1:15 AM (+1d)", route.formattedEtaTime(now = baseTime, is24Hour = false))
+
+        val liveNav = com.adityapaul.wayfarer.ui.map.LiveNavigationState(
+            isNavigating = true,
+            remainingDurationSeconds = 900.0 // 15 mins
+        )
+        assertEquals("8:30 PM", liveNav.formattedEtaTime(now = baseTime, is24Hour = false))
+    }
 }

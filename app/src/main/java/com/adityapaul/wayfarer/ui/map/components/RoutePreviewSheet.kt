@@ -28,6 +28,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import android.text.format.DateFormat
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.DirectionsBike
 import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
@@ -38,6 +39,7 @@ import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Navigation
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -48,6 +50,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,6 +63,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -70,7 +74,10 @@ import com.adityapaul.wayfarer.ui.map.RouteState
 import com.adityapaul.wayfarer.ui.theme.TelemetryLarge
 import com.adityapaul.wayfarer.ui.theme.TelemetryMedium
 import com.adityapaul.wayfarer.ui.theme.TelemetrySmall
+import kotlinx.coroutines.delay
+import java.time.LocalDateTime
 import kotlin.math.sin
+import kotlin.time.Duration.Companion.seconds
 
 @Composable
 fun RoutePreviewSheet(
@@ -86,6 +93,26 @@ fun RoutePreviewSheet(
 ) {
     val isCollapsed = routeState.isCollapsed
     var showPreviewSteps by remember(routeState.activeRoute) { mutableStateOf(false) }
+    val context = LocalContext.current
+    val is24Hour = remember(context) { DateFormat.is24HourFormat(context) }
+    var currentTime by remember { mutableStateOf(LocalDateTime.now()) }
+
+    LaunchedEffect(routeState.activeRoute, routeState.navigationState.isNavigating) {
+        while (routeState.activeRoute != null) {
+            currentTime = LocalDateTime.now()
+            delay(15.seconds)
+        }
+    }
+
+    val etaLabel = routeState.activeRoute?.let { route ->
+        when {
+            routeState.navigationState.hasArrived -> "Arrived"
+            routeState.navigationState.isNavigating ->
+                "ETA ${routeState.navigationState.formattedEtaTime(now = currentTime, is24Hour = is24Hour)}"
+            else ->
+                "ETA ${route.formattedEtaTime(now = currentTime, is24Hour = is24Hour)}"
+        }
+    } ?: ""
 
     Surface(
         shape = if (isCollapsed) CircleShape else RoundedCornerShape(28.dp),
@@ -147,7 +174,7 @@ fun RoutePreviewSheet(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = route.destinationName,
+                        text = "$etaLabel • ${route.destinationName}",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -322,18 +349,49 @@ fun RoutePreviewSheet(
 
                                     Spacer(modifier = Modifier.height(8.dp))
 
-                                    // Oversized 44.sp Extra-Bold Display Duration
+                                    // Oversized 44.sp Extra-Bold Display Duration + Real ETA Clock Pill
                                     val displayDuration = if (routeState.navigationState.isNavigating) {
                                         routeState.navigationState.formattedRemainingDuration()
                                     } else {
                                         route.formattedDuration()
                                     }
 
-                                    Text(
-                                        text = displayDuration,
-                                        style = TelemetryLarge.copy(color = MaterialTheme.colorScheme.onSecondary),
-                                        modifier = Modifier.padding(vertical = 2.dp)
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 2.dp)
+                                    ) {
+                                        Text(
+                                            text = displayDuration,
+                                            style = TelemetryLarge.copy(color = MaterialTheme.colorScheme.onSecondary)
+                                        )
+
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = MaterialTheme.colorScheme.onSecondary.copy(alpha = 0.14f)
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Schedule,
+                                                    contentDescription = "Arrival Time",
+                                                    tint = MaterialTheme.colorScheme.onSecondary,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(5.dp))
+                                                Text(
+                                                    text = etaLabel,
+                                                    style = TelemetrySmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.onSecondary
+                                                )
+                                            }
+                                        }
+                                    }
 
                                     Text(
                                         text = "${route.originName} → ${route.destinationName}",
@@ -443,7 +501,11 @@ fun RoutePreviewSheet(
                                         )
 
                                         Text(
-                                            text = "${routeState.navigationState.formattedRemainingDuration()} left (${routeState.navigationState.formattedRemainingDistance()})",
+                                            text = if (routeState.navigationState.hasArrived) {
+                                                "Arrived (${routeState.navigationState.formattedRemainingDistance()})"
+                                            } else {
+                                                "${routeState.navigationState.formattedRemainingDistance()} • $etaLabel"
+                                            },
                                             style = TelemetrySmall,
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
