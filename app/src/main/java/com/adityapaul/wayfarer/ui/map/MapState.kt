@@ -1,8 +1,8 @@
 package com.adityapaul.wayfarer.ui.map
 
 import android.location.Location
-import android.os.Build
 import com.adityapaul.wayfarer.data.route.RouteResult
+import com.adityapaul.wayfarer.data.route.RouteStep
 import com.adityapaul.wayfarer.data.route.TransportMode
 import com.adityapaul.wayfarer.data.search.SearchResult
 import com.adityapaul.wayfarer.data.settings.SpeedUnit
@@ -46,7 +46,12 @@ data class LiveNavigationState(
     val traveledPoints: List<LatLng> = emptyList(),
     val remainingDistanceMeters: Double = 0.0,
     val remainingDurationSeconds: Double = 0.0,
-    val isOffRoute: Boolean = false
+    val isOffRoute: Boolean = false,
+    val currentStepIndex: Int = 0,
+    val currentManeuver: RouteStep? = null,
+    val nextManeuver: RouteStep? = null,
+    val distanceToManeuverMeters: Double = 0.0,
+    val hasArrived: Boolean = false
 ) {
     fun formattedRemainingDistance(): String {
         return if (remainingDistanceMeters >= 1000) {
@@ -109,6 +114,7 @@ data class MapState(
     val locationUpdateIntervalSeconds: Int = 3,
     val speedUnit: SpeedUnit = SpeedUnit.KMH,
     val showSpeedometerInFreeDrive: Boolean = true,
+    val isVoiceGuidanceEnabled: Boolean = true,
     val currentSpeedMps: Float = 0f,
     val currentSpeedFormatted: String = "0",
     val speedProgress: Float = 0f,

@@ -44,6 +44,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -53,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -84,9 +86,19 @@ fun MapScreen(
     }
 
     val isSystemDark = androidx.compose.foundation.isSystemInDarkTheme()
+    val view = LocalView.current
+    val isNavigating = routeState.navigationState.isNavigating
+
+    DisposableEffect(view, isNavigating) {
+        view.keepScreenOn = isNavigating
+        onDispose {
+            view.keepScreenOn = false
+        }
+    }
 
     LaunchedEffect(isSystemDark) {
         viewModel.initUserPreferences(context, isSystemDark)
+        viewModel.initVoiceGuidance(context)
         viewModel.checkAndStartLocation(context)
         viewModel.initRecentSearchRepository(context)
     }
@@ -119,36 +131,42 @@ fun MapScreen(
                 modifier = Modifier.fillMaxSize()
             )
 
-            // Search Overlay (Search bar, multi-step route selector, search results / recent dropdown)
-            SearchOverlay(
-                searchState = searchState,
-                routeState = routeState,
-                hasUserLocation = uiState.userLocation != null,
-                onQueryChange = { viewModel.onSearchQueryChange(it) },
-                onSubmitSearch = { viewModel.submitSearch() },
-                onClearSearch = { viewModel.clearSearch() },
-                onStartRoutePlanning = { viewModel.startRoutePlanning() },
-                onCancelRoutePlanning = { viewModel.cancelRoutePlanning() },
-                onSwapOriginAndDestination = { viewModel.swapOriginAndDestination() },
-                onClearOrigin = { viewModel.clearOrigin() },
-                onClearDestination = { viewModel.clearDestination() },
-                onSelectOriginFromCurrentLocation = { viewModel.selectOriginFromCurrentLocation() },
-                onTransportModeSelected = { viewModel.setTransportMode(it) },
-                onSearchResultSelected = { viewModel.onSearchResultSelected(it) },
-                onClearRecentSearches = { viewModel.clearRecentSearches() },
-                onRemoveRecentSearch = { viewModel.removeRecentSearch(it) },
-                onExpandSearchPanel = { viewModel.expandSearchPanel() },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                    .align(Alignment.TopCenter)
-            )
+            // Search Overlay (Hidden during active turn-by-turn navigation so maneuver banner has focus)
+            if (!routeState.navigationState.isNavigating) {
+                SearchOverlay(
+                    searchState = searchState,
+                    routeState = routeState,
+                    hasUserLocation = uiState.userLocation != null,
+                    onQueryChange = { viewModel.onSearchQueryChange(it) },
+                    onSubmitSearch = { viewModel.submitSearch() },
+                    onClearSearch = { viewModel.clearSearch() },
+                    onStartRoutePlanning = { viewModel.startRoutePlanning() },
+                    onCancelRoutePlanning = { viewModel.cancelRoutePlanning() },
+                    onSwapOriginAndDestination = { viewModel.swapOriginAndDestination() },
+                    onClearOrigin = { viewModel.clearOrigin() },
+                    onClearDestination = { viewModel.clearDestination() },
+                    onSelectOriginFromCurrentLocation = { viewModel.selectOriginFromCurrentLocation() },
+                    onTransportModeSelected = { viewModel.setTransportMode(it) },
+                    onSearchResultSelected = { viewModel.onSearchResultSelected(it) },
+                    onClearRecentSearches = { viewModel.clearRecentSearches() },
+                    onRemoveRecentSearch = { viewModel.removeRecentSearch(it) },
+                    onExpandSearchPanel = { viewModel.expandSearchPanel() },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .align(Alignment.TopCenter)
+                )
+            }
 
-            // Active Navigation Overlay (Off-route re-routing banner)
+            // Active Navigation Overlay (Turn-by-Turn Maneuver Banner + Voice Mute + Off-route)
             ActiveNavigationOverlay(
                 activeRoute = routeState.activeRoute,
                 navigationState = routeState.navigationState,
+                speedUnit = uiState.speedUnit,
+                isVoiceGuidanceEnabled = uiState.isVoiceGuidanceEnabled,
+                onToggleVoiceGuidance = { viewModel.toggleVoiceGuidance() },
+                onRepeatVoiceGuidance = { viewModel.repeatCurrentManeuverVoice() },
                 onStopNavigation = { viewModel.stopLiveNavigation() },
                 modifier = Modifier.align(Alignment.TopCenter)
             )
@@ -213,7 +231,8 @@ fun MapScreen(
                             onTransportModeSelected = { viewModel.setTransportMode(it) },
                             onClearRoute = { viewModel.clearRoute() },
                             onStartNavigation = { viewModel.startLiveNavigation() },
-                            onStopNavigation = { viewModel.stopLiveNavigation() }
+                            onStopNavigation = { viewModel.stopLiveNavigation() },
+                            speedUnit = uiState.speedUnit
                         )
                     }
 

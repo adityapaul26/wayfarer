@@ -97,18 +97,138 @@ class OsrmRouteRepository(
                 }
             }
 
+            val parsedSteps = parseRouteSteps(
+                legs = firstRoute.legs.orEmpty(),
+                routePoints = points,
+                destinationName = destinationName,
+                transportMode = transportMode,
+                rawTotalDuration = rawDuration,
+                adjustedTotalDuration = calculatedDuration
+            )
+
             val result = RouteResult(
                 originName = originName,
                 destinationName = destinationName,
                 points = points,
                 distanceMeters = rawDistance,
                 durationSeconds = calculatedDuration,
-                transportMode = transportMode
+                transportMode = transportMode,
+                steps = parsedSteps
             )
 
             Result.success(result)
         } catch (e: Exception) {
             Result.failure(e)
         }
+    }
+
+    internal fun parseRouteSteps(
+        legs: List<OsrmLeg>,
+        routePoints: List<LatLng>,
+        destinationName: String,
+        transportMode: TransportMode,
+        rawTotalDuration: Double,
+        adjustedTotalDuration: Double
+    ): List<RouteStep> {
+        val rawSteps = legs.flatMap { it.steps.orEmpty() }
+        if (rawSteps.isEmpty()) return emptyList()
+
+        val durationScale = if (rawTotalDuration > 0.0) {
+            adjustedTotalDuration / rawTotalDuration
+        } else {
+            1.0
+        }
+
+        val result = mutableListOf<RouteStep>()
+        var cumulativeDist = 0.0
+        var searchStartIdx = 0
+
+        rawSteps.forEachIndexed { index, osrmStep ->
+            val stepDistance = (osrmStep.distanceMeters ?: 0.0).coerceAtLeast(0.0)
+            val rawStepDuration = (osrmStep.durationSeconds ?: 0.0).coerceAtLeast(0.0)
+            val stepDuration = when (transportMode) {
+                TransportMode.DRIVING -> rawStepDuration * durationScale
+                TransportMode.CYCLING -> stepDistance / (15.0 * 1000.0 / 3600.0)
+                TransportMode.WALKING -> stepDistance / (5.0 * 1000.0 / 3600.0)
+            }
+
+            val stepPoints = osrmStep.geometry?.coordinates.orEmpty().mapNotNull { pair ->
+                if (pair.size >= 2) LatLng(pair[1], pair[0]) else null
+            }
+
+            val maneuverCoord = osrmStep.maneuver?.location
+            val maneuverLocation = if (maneuverCoord != null && maneuverCoord.size >= 2) {
+                LatLng(maneuverCoord[1], maneuverCoord[0])
+            } else {
+                stepPoints.firstOrNull() ?: routePoints.getOrElse(searchStartIdx) { LatLng(0.0, 0.0) }
+            }
+
+            val matchedIndex = findMonotonicPointIndex(maneuverLocation, routePoints, searchStartIdx)
+            if (matchedIndex >= searchStartIdx) {
+                searchStartIdx = matchedIndex
+            }
+
+            val maneuverType = ManeuverType.fromOsrm(osrmStep.maneuver?.type)
+            val maneuverModifier = ManeuverModifier.fromOsrm(osrmStep.maneuver?.modifier)
+            val formatted = ManeuverFormatter.formatManeuver(
+                type = maneuverType,
+                modifier = maneuverModifier,
+                streetName = osrmStep.name,
+                ref = osrmStep.ref,
+                exit = osrmStep.maneuver?.exit,
+                bearingAfter = osrmStep.maneuver?.bearingAfter,
+                destinationName = destinationName
+            )
+
+            val startDist = cumulativeDist
+            val endDist = cumulativeDist + stepDistance
+            cumulativeDist = endDist
+
+            result.add(
+                RouteStep(
+                    index = index,
+                    instruction = formatted.fullInstruction,
+                    shortInstruction = formatted.shortInstruction,
+                    streetName = formatted.roadLabel,
+                    distanceMeters = stepDistance,
+                    durationSeconds = stepDuration,
+                    maneuverLocation = maneuverLocation,
+                    maneuverType = maneuverType,
+                    maneuverModifier = maneuverModifier,
+                    roundaboutExit = osrmStep.maneuver?.exit,
+                    points = stepPoints,
+                    routePointStartIndex = matchedIndex,
+                    cumulativeDistanceStartMeters = startDist,
+                    cumulativeDistanceEndMeters = endDist
+                )
+            )
+        }
+
+        return result
+    }
+
+    private fun findMonotonicPointIndex(
+        target: LatLng,
+        routePoints: List<LatLng>,
+        startIndex: Int
+    ): Int {
+        if (routePoints.isEmpty()) return 0
+        val safeStart = startIndex.coerceIn(0, routePoints.lastIndex)
+
+        var bestIndex = safeStart
+        var bestDistSq = Double.MAX_VALUE
+        for (i in safeStart until routePoints.size) {
+            val pt = routePoints[i]
+            val dLat = pt.latitude - target.latitude
+            val dLng = pt.longitude - target.longitude
+            val distSq = dLat * dLat + dLng * dLng
+            if (distSq < bestDistSq) {
+                bestDistSq = distSq
+                bestIndex = i
+                // Exact junction coordinate match (~2m) — stop scanning forward to avoid matching a later loop
+                if (distSq < 4e-10) break
+            }
+        }
+        return bestIndex
     }
 }

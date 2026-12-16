@@ -24,17 +24,24 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.DirectionsBike
 import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
+import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -42,6 +49,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -55,6 +65,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.adityapaul.wayfarer.data.route.TransportMode
+import com.adityapaul.wayfarer.data.settings.SpeedUnit
 import com.adityapaul.wayfarer.ui.map.RouteState
 import com.adityapaul.wayfarer.ui.theme.TelemetryLarge
 import com.adityapaul.wayfarer.ui.theme.TelemetryMedium
@@ -70,9 +81,11 @@ fun RoutePreviewSheet(
     onClearRoute: () -> Unit,
     onStartNavigation: () -> Unit,
     onStopNavigation: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    speedUnit: SpeedUnit = SpeedUnit.KMH
 ) {
     val isCollapsed = routeState.isCollapsed
+    var showPreviewSteps by remember(routeState.activeRoute) { mutableStateOf(false) }
 
     Surface(
         shape = if (isCollapsed) CircleShape else RoundedCornerShape(28.dp),
@@ -236,7 +249,7 @@ fun RoutePreviewSheet(
                                         .padding(horizontal = 16.dp, vertical = 8.dp)
                                 ) {
                                     Text(
-                                        text = "Alternative Route Available",
+                                        text = if (route.steps.isNotEmpty()) "${route.steps.size} Turn-by-Turn Steps" else "Alternative Route Available",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -334,6 +347,76 @@ fun RoutePreviewSheet(
                             }
                         }
 
+                        // Expandable Steps Preview Pill (before starting navigation)
+                        if (!routeState.navigationState.isNavigating && route.steps.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(12.dp))
+
+                            Surface(
+                                shape = RoundedCornerShape(20.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { showPreviewSteps = !showPreviewSteps }
+                                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.FormatListBulleted,
+                                            contentDescription = "Turn-by-Turn Steps",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = "Turn-by-Turn Directions (${route.steps.size})",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Icon(
+                                            imageVector = if (showPreviewSteps) {
+                                                Icons.Default.KeyboardArrowUp
+                                            } else {
+                                                Icons.Default.KeyboardArrowDown
+                                            },
+                                            contentDescription = if (showPreviewSteps) "Collapse Steps" else "Expand Steps",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+
+                                    AnimatedVisibility(visible = showPreviewSteps) {
+                                        Column(modifier = Modifier.fillMaxWidth()) {
+                                            HorizontalDivider(
+                                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                                            )
+                                            LazyColumn(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .heightIn(max = 180.dp)
+                                                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                items(route.steps, key = { it.index }) { step ->
+                                                    UpcomingStepRow(
+                                                        step = step,
+                                                        speedUnit = speedUnit,
+                                                        isImmediateNext = step.index == 0
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
                         // Trip Progress Card inside Bottom Sheet (When Live Navigating)
                         if (routeState.navigationState.isNavigating) {
                             Spacer(modifier = Modifier.height(16.dp))
@@ -353,7 +436,7 @@ fun RoutePreviewSheet(
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
                                         Text(
-                                            text = "TRIP PROGRESS",
+                                            text = if (routeState.navigationState.hasArrived) "ARRIVED" else "TRIP PROGRESS",
                                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                             fontWeight = FontWeight.Bold,
                                             color = MaterialTheme.colorScheme.primary
@@ -370,7 +453,11 @@ fun RoutePreviewSheet(
 
                                     val totalDist = route.distanceMeters.coerceAtLeast(1.0)
                                     val remainingDist = routeState.navigationState.remainingDistanceMeters.coerceIn(0.0, totalDist)
-                                    val progressRatio = ((totalDist - remainingDist) / totalDist).toFloat().coerceIn(0f, 1f)
+                                    val progressRatio = if (routeState.navigationState.hasArrived) {
+                                        1f
+                                    } else {
+                                        ((totalDist - remainingDist) / totalDist).toFloat().coerceIn(0f, 1f)
+                                    }
 
                                     ExpressiveWavyProgressBar(
                                         progress = progressRatio,
@@ -385,9 +472,11 @@ fun RoutePreviewSheet(
                         Spacer(modifier = Modifier.height(18.dp))
 
                         // Full-width 60.dp Tall Pill CTA Button
+                        val isNavigating = routeState.navigationState.isNavigating
+                        val hasArrived = routeState.navigationState.hasArrived
                         Button(
                             onClick = {
-                                if (routeState.navigationState.isNavigating) {
+                                if (isNavigating) {
                                     onStopNavigation()
                                 } else {
                                     onStartNavigation()
@@ -395,21 +484,37 @@ fun RoutePreviewSheet(
                             },
                             shape = CircleShape,
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = if (routeState.navigationState.isNavigating) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                                contentColor = if (routeState.navigationState.isNavigating) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onPrimary
+                                containerColor = when {
+                                    hasArrived -> MaterialTheme.colorScheme.secondary
+                                    isNavigating -> MaterialTheme.colorScheme.error
+                                    else -> MaterialTheme.colorScheme.primary
+                                },
+                                contentColor = when {
+                                    hasArrived -> MaterialTheme.colorScheme.onSecondary
+                                    isNavigating -> MaterialTheme.colorScheme.onError
+                                    else -> MaterialTheme.colorScheme.onPrimary
+                                }
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(60.dp)
                         ) {
                             Icon(
-                                imageVector = if (routeState.navigationState.isNavigating) Icons.Default.Close else Icons.Default.Navigation,
-                                contentDescription = if (routeState.navigationState.isNavigating) "Stop Navigation" else "Start Navigation",
+                                imageVector = when {
+                                    hasArrived -> Icons.Default.Flag
+                                    isNavigating -> Icons.Default.Close
+                                    else -> Icons.Default.Navigation
+                                },
+                                contentDescription = if (isNavigating) "Stop Navigation" else "Start Navigation",
                                 modifier = Modifier.size(22.dp)
                             )
                             Spacer(modifier = Modifier.width(10.dp))
                             Text(
-                                text = if (routeState.navigationState.isNavigating) "Stop Live Navigation" else "Start Live Navigation",
+                                text = when {
+                                    hasArrived -> "Finish Navigation"
+                                    isNavigating -> "Stop Live Navigation"
+                                    else -> "Start Live Navigation"
+                                },
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )

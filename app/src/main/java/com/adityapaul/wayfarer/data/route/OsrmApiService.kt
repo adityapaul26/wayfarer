@@ -14,7 +14,8 @@ interface OsrmApiService {
         @Path("profile") profile: String,
         @Path("coordinates") coordinates: String,
         @Query("overview") overview: String = "full",
-        @Query("geometries") geometries: String = "geojson"
+        @Query("geometries") geometries: String = "geojson",
+        @Query("steps") steps: Boolean = true
     ): Response<OsrmRouteResponse>
 
     companion object {

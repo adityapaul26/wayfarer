@@ -18,7 +18,8 @@ data class UserPreferences(
     val locationUpdateIntervalSeconds: Int = 3,
     val mapStyleType: MapStyleType = MapStyleType.LIGHT,
     val speedUnit: SpeedUnit = SpeedUnit.KMH,
-    val showSpeedometerInFreeDrive: Boolean = true
+    val showSpeedometerInFreeDrive: Boolean = true,
+    val isVoiceGuidanceEnabled: Boolean = true
 )
 
 interface UserPreferencesRepository {
@@ -30,6 +31,7 @@ interface UserPreferencesRepository {
     fun saveMapStyleType(mapStyleType: MapStyleType)
     fun saveSpeedUnit(speedUnit: SpeedUnit)
     fun saveShowSpeedometerInFreeDrive(show: Boolean)
+    fun saveVoiceGuidanceEnabled(enabled: Boolean)
 }
 
 class SharedPreferencesUserPreferencesRepository(
@@ -71,6 +73,7 @@ class SharedPreferencesUserPreferencesRepository(
         }
 
         val showSpeedometer = prefs.getBoolean(KEY_SHOW_SPEEDOMETER_FREE_DRIVE, true)
+        val voiceGuidanceEnabled = prefs.getBoolean(KEY_VOICE_GUIDANCE_ENABLED, true)
 
         return UserPreferences(
             themeMode = themeMode,
@@ -79,7 +82,8 @@ class SharedPreferencesUserPreferencesRepository(
             locationUpdateIntervalSeconds = locationInterval,
             mapStyleType = mapStyleType,
             speedUnit = speedUnit,
-            showSpeedometerInFreeDrive = showSpeedometer
+            showSpeedometerInFreeDrive = showSpeedometer,
+            isVoiceGuidanceEnabled = voiceGuidanceEnabled
         )
     }
 
@@ -111,6 +115,10 @@ class SharedPreferencesUserPreferencesRepository(
         prefs.edit { putBoolean(KEY_SHOW_SPEEDOMETER_FREE_DRIVE, show) }
     }
 
+    override fun saveVoiceGuidanceEnabled(enabled: Boolean) {
+        prefs.edit { putBoolean(KEY_VOICE_GUIDANCE_ENABLED, enabled) }
+    }
+
     companion object {
         private const val PREFS_NAME = "wayfarer_user_preferences"
         private const val KEY_THEME_MODE = "theme_mode"
@@ -120,5 +128,6 @@ class SharedPreferencesUserPreferencesRepository(
         private const val KEY_MAP_STYLE = "map_style_type"
         private const val KEY_SPEED_UNIT = "speed_unit"
         private const val KEY_SHOW_SPEEDOMETER_FREE_DRIVE = "show_speedometer_free_drive"
+        private const val KEY_VOICE_GUIDANCE_ENABLED = "voice_guidance_enabled"
     }
 }

@@ -267,6 +267,33 @@ fun MapViewContainer(
         }
     }
 
+    // Handle 3D navigation camera tilt transitions on start/stop navigation
+    LaunchedEffect(mapState.routeState.navigationState.isNavigating) {
+        val map = mapLibreMap ?: return@LaunchedEffect
+        val isNavigating = mapState.routeState.navigationState.isNavigating
+        try {
+            if (isNavigating) {
+                val targetLatLng = mapState.routeState.navigationState.snappedLocation
+                    ?: map.cameraPosition.target
+                val navCamera = CameraPosition.Builder(map.cameraPosition)
+                    .apply {
+                        if (targetLatLng != null) target(targetLatLng)
+                    }
+                    .zoom(map.cameraPosition.zoom.coerceAtLeast(16.5))
+                    .tilt(45.0)
+                    .build()
+                map.animateCamera(CameraUpdateFactory.newCameraPosition(navCamera), 500)
+            } else if (map.cameraPosition.tilt > 0.5) {
+                val flatCamera = CameraPosition.Builder(map.cameraPosition)
+                    .tilt(0.0)
+                    .build()
+                map.animateCamera(CameraUpdateFactory.newCameraPosition(flatCamera), 400)
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
     // Handle programmatic camera moves (zoom in, zoom out, recenter)
     LaunchedEffect(mapState.latitude, mapState.longitude, mapState.zoom) {
         val map = mapLibreMap ?: return@LaunchedEffect

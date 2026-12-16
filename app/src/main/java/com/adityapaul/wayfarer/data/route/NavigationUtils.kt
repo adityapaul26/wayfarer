@@ -2,6 +2,10 @@ package com.adityapaul.wayfarer.data.route
 
 import android.location.Location
 import org.maplibre.android.geometry.LatLng
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 data class SnapResult(
     val snappedPoint: LatLng,
@@ -9,16 +13,28 @@ data class SnapResult(
     val distanceToPolylineMeters: Float
 )
 
+data class StepProgressResult(
+    val currentStepIndex: Int,
+    val upcomingStep: RouteStep,
+    val followingStep: RouteStep?,
+    val distanceToUpcomingManeuverMeters: Double
+)
+
 object NavigationUtils {
 
+    private const val EARTH_RADIUS_METERS = 6_371_000.0
+    const val ARRIVAL_THRESHOLD_METERS = 25.0
+
     fun distanceMeters(p1: LatLng, p2: LatLng): Float {
-        val results = FloatArray(1)
-        Location.distanceBetween(
-            p1.latitude, p1.longitude,
-            p2.latitude, p2.longitude,
-            results
-        )
-        return results[0]
+        val dLat = Math.toRadians(p2.latitude - p1.latitude)
+        val dLon = Math.toRadians(p2.longitude - p1.longitude)
+        val lat1 = Math.toRadians(p1.latitude)
+        val lat2 = Math.toRadians(p2.latitude)
+
+        val a = sin(dLat / 2) * sin(dLat / 2) +
+                cos(lat1) * cos(lat2) * sin(dLon / 2) * sin(dLon / 2)
+        val c = 2 * atan2(sqrt(a), sqrt(1 - a))
+        return (EARTH_RADIUS_METERS * c).toFloat()
     }
 
     fun snapToPolyline(userPos: LatLng, polyline: List<LatLng>): SnapResult? {
@@ -98,6 +114,68 @@ object NavigationUtils {
             total += distanceMeters(points[i], points[i + 1])
         }
         return total
+    }
+
+    fun computeStepProgress(
+        snapResult: SnapResult,
+        routePoints: List<LatLng>,
+        steps: List<RouteStep>,
+        traveledDistanceMeters: Double,
+        remainingDistanceMeters: Double
+    ): StepProgressResult? {
+        if (steps.isEmpty()) return null
+
+        val hasPointIndices = steps.any { it.routePointStartIndex > 0 }
+        val currentStepIndex = if (hasPointIndices) {
+            steps.indexOfLast { it.routePointStartIndex <= snapResult.segmentIndex }
+                .coerceAtLeast(0)
+        } else {
+            steps.indexOfLast { traveledDistanceMeters >= it.cumulativeDistanceStartMeters - 1.0 }
+                .coerceAtLeast(0)
+        }
+
+        val upcomingIndex = (currentStepIndex + 1).coerceAtMost(steps.lastIndex)
+        val upcomingStep = steps[upcomingIndex]
+        val followingStep = steps.getOrNull(upcomingIndex + 1)
+
+        val distanceToUpcoming = if (upcomingIndex == currentStepIndex) {
+            remainingDistanceMeters.coerceAtLeast(0.0)
+        } else if (hasPointIndices && routePoints.isNotEmpty()) {
+            calculateDistanceBetweenSnapAndPointIndex(
+                snapResult = snapResult,
+                routePoints = routePoints,
+                targetPointIndex = upcomingStep.routePointStartIndex
+            )
+        } else {
+            (steps[currentStepIndex].cumulativeDistanceEndMeters - traveledDistanceMeters)
+                .coerceAtLeast(0.0)
+        }
+
+        return StepProgressResult(
+            currentStepIndex = currentStepIndex,
+            upcomingStep = upcomingStep,
+            followingStep = followingStep,
+            distanceToUpcomingManeuverMeters = distanceToUpcoming
+        )
+    }
+
+    private fun calculateDistanceBetweenSnapAndPointIndex(
+        snapResult: SnapResult,
+        routePoints: List<LatLng>,
+        targetPointIndex: Int
+    ): Double {
+        if (routePoints.isEmpty()) return 0.0
+        val clampedTarget = targetPointIndex.coerceIn(0, routePoints.lastIndex)
+        val nextVertexIdx = snapResult.segmentIndex + 1
+        if (clampedTarget < nextVertexIdx) {
+            return distanceMeters(snapResult.snappedPoint, routePoints[clampedTarget]).toDouble()
+        }
+
+        var dist = distanceMeters(snapResult.snappedPoint, routePoints[nextVertexIdx]).toDouble()
+        for (i in nextVertexIdx until clampedTarget) {
+            dist += distanceMeters(routePoints[i], routePoints[i + 1]).toDouble()
+        }
+        return dist.coerceAtLeast(0.0)
     }
 
     fun calculateSpeedMps(prevLoc: Location?, currLoc: Location): Float {

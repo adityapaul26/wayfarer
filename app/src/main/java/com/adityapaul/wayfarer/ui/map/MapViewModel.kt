@@ -8,10 +8,15 @@ import androidx.lifecycle.viewModelScope
 import com.adityapaul.wayfarer.data.location.DefaultLocationClient
 import com.adityapaul.wayfarer.data.location.LocationClient
 import com.adityapaul.wayfarer.data.location.hasLocationPermission
+import com.adityapaul.wayfarer.data.route.AndroidVoiceGuidanceManager
+import com.adityapaul.wayfarer.data.route.ManeuverFormatter
 import com.adityapaul.wayfarer.data.route.NavigationUtils
 import com.adityapaul.wayfarer.data.route.OsrmRouteRepository
 import com.adityapaul.wayfarer.data.route.RouteRepository
+import com.adityapaul.wayfarer.data.route.RouteResult
 import com.adityapaul.wayfarer.data.route.TransportMode
+import com.adityapaul.wayfarer.data.route.TurnVoiceCueTracker
+import com.adityapaul.wayfarer.data.route.VoiceSpeaker
 import com.adityapaul.wayfarer.data.search.GeocodingRepository
 import com.adityapaul.wayfarer.data.search.NominatimGeocodingRepository
 import com.adityapaul.wayfarer.data.search.RecentSearchRepository
@@ -40,7 +45,8 @@ import java.util.Locale
 class MapViewModel(
     private val geocodingRepository: GeocodingRepository = NominatimGeocodingRepository(),
     private val routeRepository: RouteRepository = OsrmRouteRepository(),
-    private var userPreferencesRepository: UserPreferencesRepository? = null
+    private var userPreferencesRepository: UserPreferencesRepository? = null,
+    private var voiceSpeaker: VoiceSpeaker? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(MapState())
@@ -51,6 +57,7 @@ class MapViewModel(
     private var locationJob: Job? = null
     private var searchJob: Job? = null
     private var routeJob: Job? = null
+    private val cueTracker = TurnVoiceCueTracker()
 
     fun initUserPreferences(context: Context, isSystemDark: Boolean = false) {
         if (userPreferencesRepository == null) {
@@ -72,9 +79,16 @@ class MapViewModel(
                     locationUpdateIntervalSeconds = prefs.locationUpdateIntervalSeconds,
                     styleType = initialStyle,
                     speedUnit = prefs.speedUnit,
-                    showSpeedometerInFreeDrive = prefs.showSpeedometerInFreeDrive
+                    showSpeedometerInFreeDrive = prefs.showSpeedometerInFreeDrive,
+                    isVoiceGuidanceEnabled = prefs.isVoiceGuidanceEnabled
                 )
             }
+        }
+    }
+
+    fun initVoiceGuidance(context: Context) {
+        if (voiceSpeaker == null) {
+            voiceSpeaker = AndroidVoiceGuidanceManager(context.applicationContext)
         }
     }
 
@@ -145,6 +159,35 @@ class MapViewModel(
         _uiState.update { it.copy(showSpeedometerInFreeDrive = show) }
     }
 
+    fun setVoiceGuidanceEnabled(enabled: Boolean) {
+        userPreferencesRepository?.saveVoiceGuidanceEnabled(enabled)
+        _uiState.update { it.copy(isVoiceGuidanceEnabled = enabled) }
+        if (!enabled) {
+            voiceSpeaker?.stop()
+        } else if (_uiState.value.routeState.navigationState.isNavigating) {
+            repeatCurrentManeuverVoice()
+        }
+    }
+
+    fun toggleVoiceGuidance() {
+        setVoiceGuidanceEnabled(!_uiState.value.isVoiceGuidanceEnabled)
+    }
+
+    fun repeatCurrentManeuverVoice() {
+        val state = _uiState.value
+        val navState = state.routeState.navigationState
+        if (!navState.isNavigating || !state.isVoiceGuidanceEnabled) return
+
+        val currentManeuver = navState.currentManeuver ?: return
+        val spoken = ManeuverFormatter.formatSpokenAnnouncement(
+            step = currentManeuver,
+            distanceMeters = navState.distanceToManeuverMeters,
+            speedUnit = state.speedUnit,
+            isImmediate = navState.hasArrived || navState.distanceToManeuverMeters <= 45.0
+        )
+        voiceSpeaker?.speak(spoken, flush = true)
+    }
+
     fun checkAndStartLocation(context: Context) {
         val hasPermission = hasLocationPermission(context)
         _uiState.update { it.copy(isLocationPermissionGranted = hasPermission) }
@@ -187,18 +230,15 @@ class MapViewModel(
             .onEach { location ->
                 _uiState.update { currentState ->
                     val (mps, formatted, progress) = processSpeedTelemetry(location, currentState)
-                    val updatedNavState = processNavigationProgress(location, currentState)
                     currentState.copy(
                         userLocation = location,
                         currentSpeedMps = mps,
                         currentSpeedFormatted = formatted,
                         speedProgress = progress,
-                        isGpsEnabled = true,
-                        routeState = currentState.routeState.copy(
-                            navigationState = updatedNavState
-                        )
+                        isGpsEnabled = true
                     )
                 }
+                processCoordinateNavigation(location.latitude, location.longitude)
             }
             .launchIn(viewModelScope)
     }
@@ -634,21 +674,25 @@ class MapViewModel(
         }
     }
 
-    private fun calculateRoute(origin: SearchResult, destination: SearchResult) {
+    private fun calculateRoute(
+        origin: SearchResult,
+        destination: SearchResult,
+        preserveNavigation: Boolean = false
+    ) {
         val mode = _uiState.value.routeState.transportMode
         val param = String.format(Locale.US, "%.6f,%.6f;%.6f,%.6f", origin.longitude, origin.latitude, destination.longitude, destination.latitude)
         addGeekLog(
             GeekLogType.NET,
             "HTTP GET router.project-osrm.org/route/v1/${mode.osrmProfile}",
-            "https://router.project-osrm.org/route/v1/${mode.osrmProfile}/$param?overview=full&geometries=geojson"
+            "https://router.project-osrm.org/route/v1/${mode.osrmProfile}/$param?overview=full&geometries=geojson&steps=true"
         )
 
         _uiState.update { currentState ->
             currentState.copy(
                 routeState = currentState.routeState.copy(
-                    isCalculatingRoute = true,
+                    isCalculatingRoute = !preserveNavigation,
                     routeError = null,
-                    activeRoute = null
+                    activeRoute = if (preserveNavigation) currentState.routeState.activeRoute else null
                 )
             )
         }
@@ -669,16 +713,41 @@ class MapViewModel(
                 addGeekLog(
                     GeekLogType.ROUTE,
                     "OSRM Route Calculated",
-                    "Parsed ${routeResult.points.size} GeoJSON LineString coordinates • Distance: ${routeResult.formattedDistance()} • Duration: ${routeResult.formattedDuration()}"
+                    "Parsed ${routeResult.points.size} coords • ${routeResult.steps.size} maneuver steps • ${routeResult.formattedDistance()} • ${routeResult.formattedDuration()}"
                 )
-                _uiState.update { currentState ->
-                    currentState.copy(
-                        routeState = currentState.routeState.copy(
-                            isCalculatingRoute = false,
-                            activeRoute = routeResult,
-                            routeError = null
+                if (preserveNavigation) {
+                    cueTracker.reset()
+                    val userLoc = _uiState.value.userLocation
+                    val initialNav = buildInitialNavigationState(routeResult, userLoc?.latitude, userLoc?.longitude)
+                    _uiState.update { currentState ->
+                        currentState.copy(
+                            routeState = currentState.routeState.copy(
+                                isCalculatingRoute = false,
+                                activeRoute = routeResult,
+                                routeError = null,
+                                navigationState = initialNav
+                            )
                         )
-                    )
+                    }
+                    if (_uiState.value.isVoiceGuidanceEnabled) {
+                        val firstTurn = initialNav.currentManeuver
+                        val msg = if (firstTurn != null) {
+                            "New route found. ${firstTurn.instruction}."
+                        } else {
+                            "New route found."
+                        }
+                        voiceSpeaker?.speak(msg, flush = true)
+                    }
+                } else {
+                    _uiState.update { currentState ->
+                        currentState.copy(
+                            routeState = currentState.routeState.copy(
+                                isCalculatingRoute = false,
+                                activeRoute = routeResult,
+                                routeError = null
+                            )
+                        )
+                    }
                 }
             }.onFailure { exception ->
                 addGeekLog(
@@ -690,7 +759,7 @@ class MapViewModel(
                     currentState.copy(
                         routeState = currentState.routeState.copy(
                             isCalculatingRoute = false,
-                            activeRoute = null,
+                            activeRoute = if (preserveNavigation) currentState.routeState.activeRoute else null,
                             routeError = exception.message ?: "Failed to calculate route."
                         ),
                         userMessage = exception.message ?: "Failed to calculate route."
@@ -702,6 +771,8 @@ class MapViewModel(
 
     fun cancelRoutePlanning() {
         routeJob?.cancel()
+        cueTracker.reset()
+        voiceSpeaker?.stop()
         _uiState.update { currentState ->
             currentState.copy(
                 routeState = RouteState(),
@@ -712,80 +783,232 @@ class MapViewModel(
 
     private var offRouteCount = 0
 
-    private fun processNavigationProgress(location: Location, currentState: MapState): LiveNavigationState {
-        val navState = currentState.routeState.navigationState
-        if (!navState.isNavigating) return navState
-        val activeRoute = currentState.routeState.activeRoute ?: return navState
+    internal fun processCoordinateNavigation(lat: Double, lng: Double) {
+        var pendingSpeech: String? = null
+        var pendingLog: Pair<String, String>? = null
+        var triggerReroute: Pair<SearchResult, SearchResult>? = null
 
-        val userLatLng = LatLng(location.latitude, location.longitude)
-        val snapResult = NavigationUtils.snapToPolyline(userLatLng, activeRoute.points) ?: return navState
+        _uiState.update { currentState ->
+            pendingSpeech = null
+            pendingLog = null
+            triggerReroute = null
 
-        if (snapResult.distanceToPolylineMeters > 35.0f) {
-            offRouteCount++
-            if (offRouteCount >= 2) {
-                offRouteCount = 0
-                val currentDest = currentState.routeState.destination
-                if (currentDest != null) {
-                    val currentLocSearchResult = SearchResult(
-                        id = -100L,
-                        name = "Current Location",
-                        address = "${location.latitude}, ${location.longitude}",
-                        category = "GPS",
-                        latitude = location.latitude,
-                        longitude = location.longitude
+            val navState = currentState.routeState.navigationState
+            if (!navState.isNavigating) return@update currentState
+            val activeRoute = currentState.routeState.activeRoute ?: return@update currentState
+
+            val userLatLng = LatLng(lat, lng)
+            val snapResult = NavigationUtils.snapToPolyline(userLatLng, activeRoute.points)
+                ?: return@update currentState
+
+            if (snapResult.distanceToPolylineMeters > 35.0f) {
+                offRouteCount++
+                if (offRouteCount >= 2) {
+                    offRouteCount = 0
+                    val currentDest = currentState.routeState.destination
+                    if (currentDest != null) {
+                        val currentLocSearchResult = SearchResult(
+                            id = -100L,
+                            name = "Current Location",
+                            address = "$lat, $lng",
+                            category = "GPS",
+                            latitude = lat,
+                            longitude = lng
+                        )
+                        triggerReroute = currentLocSearchResult to currentDest
+                    }
+                    if (currentState.isVoiceGuidanceEnabled && cueTracker.shouldAnnounceOffRoute()) {
+                        pendingSpeech = "Off route. Recalculating."
+                    }
+                    return@update currentState.copy(
+                        routeState = currentState.routeState.copy(
+                            navigationState = navState.copy(isOffRoute = true)
+                        )
                     )
-                    calculateRoute(currentLocSearchResult, currentDest)
                 }
-                return navState.copy(isOffRoute = true)
+            } else {
+                offRouteCount = 0
             }
-        } else {
-            offRouteCount = 0
+
+            val (traveled, remaining) = NavigationUtils.splitPolyline(snapResult, activeRoute.points)
+            val traveledDist = NavigationUtils.calculatePathDistance(traveled)
+            val remainingDist = NavigationUtils.calculatePathDistance(remaining)
+
+            val totalDist = activeRoute.distanceMeters.coerceAtLeast(1.0)
+            val distRatio = (remainingDist / totalDist).coerceIn(0.0, 1.0)
+            val remainingDur = activeRoute.durationSeconds * distRatio
+
+            val hasArrived = remainingDist <= NavigationUtils.ARRIVAL_THRESHOLD_METERS &&
+                (activeRoute.distanceMeters > NavigationUtils.ARRIVAL_THRESHOLD_METERS || remainingDist <= 10.0)
+
+            val stepProgress = NavigationUtils.computeStepProgress(
+                snapResult = snapResult,
+                routePoints = activeRoute.points,
+                steps = activeRoute.steps,
+                traveledDistanceMeters = traveledDist,
+                remainingDistanceMeters = remainingDist
+            )
+
+            val upcomingStep = stepProgress?.upcomingStep
+            val distToManeuver = stepProgress?.distanceToUpcomingManeuverMeters ?: remainingDist
+
+            if (currentState.isVoiceGuidanceEnabled) {
+                val cue = cueTracker.evaluateCue(
+                    upcomingStep = upcomingStep,
+                    distanceToManeuverMeters = distToManeuver,
+                    transportMode = activeRoute.transportMode,
+                    speedUnit = currentState.speedUnit,
+                    hasArrived = hasArrived
+                )
+                if (cue != null) {
+                    pendingSpeech = cue
+                    pendingLog = "Voice Guidance" to cue
+                }
+            }
+
+            val updatedNavState = navState.copy(
+                snappedLocation = snapResult.snappedPoint,
+                traveledPoints = traveled,
+                remainingPoints = remaining,
+                remainingDistanceMeters = remainingDist,
+                remainingDurationSeconds = remainingDur,
+                isOffRoute = false,
+                currentStepIndex = stepProgress?.currentStepIndex ?: 0,
+                currentManeuver = upcomingStep,
+                nextManeuver = stepProgress?.followingStep,
+                distanceToManeuverMeters = distToManeuver,
+                hasArrived = hasArrived
+            )
+
+            currentState.copy(
+                routeState = currentState.routeState.copy(
+                    navigationState = updatedNavState
+                )
+            )
         }
 
-        val (traveled, remaining) = NavigationUtils.splitPolyline(snapResult, activeRoute.points)
-        val remainingDist = NavigationUtils.calculatePathDistance(remaining)
-
-        val totalDist = activeRoute.distanceMeters.coerceAtLeast(1.0)
-        val distRatio = (remainingDist / totalDist).coerceIn(0.0, 1.0)
-        val remainingDur = activeRoute.durationSeconds * distRatio
-
-        return navState.copy(
-            snappedLocation = snapResult.snappedPoint,
-            traveledPoints = traveled,
-            remainingPoints = remaining,
-            remainingDistanceMeters = remainingDist,
-            remainingDurationSeconds = remainingDur,
-            isOffRoute = false
-        )
+        pendingLog?.let { (title, details) -> addGeekLog(GeekLogType.ROUTE, title, details) }
+        pendingSpeech?.let { speech -> voiceSpeaker?.speak(speech, flush = true) }
+        triggerReroute?.let { (origin, dest) ->
+            calculateRoute(origin, dest, preserveNavigation = true)
+        }
     }
 
-    fun startLiveNavigation() {
-        val activeRoute = _uiState.value.routeState.activeRoute ?: return
-        val userLoc = _uiState.value.userLocation
-
-        val initialSnap = if (userLoc != null) {
-            LatLng(userLoc.latitude, userLoc.longitude)
+    private fun buildInitialNavigationState(
+        activeRoute: RouteResult,
+        userLat: Double?,
+        userLng: Double?
+    ): LiveNavigationState {
+        val steps = activeRoute.steps
+        val initialSnap = if (userLat != null && userLng != null) {
+            LatLng(userLat, userLng)
         } else {
             activeRoute.points.firstOrNull()
         }
 
+        if (userLat != null && userLng != null && activeRoute.points.isNotEmpty() && steps.isNotEmpty()) {
+            val snap = NavigationUtils.snapToPolyline(LatLng(userLat, userLng), activeRoute.points)
+            if (snap != null && snap.distanceToPolylineMeters <= 50.0f) {
+                val (traveled, remaining) = NavigationUtils.splitPolyline(snap, activeRoute.points)
+                val traveledDist = NavigationUtils.calculatePathDistance(traveled)
+                val remainingDist = NavigationUtils.calculatePathDistance(remaining)
+                val totalDist = activeRoute.distanceMeters.coerceAtLeast(1.0)
+                val remainingDur = activeRoute.durationSeconds * (remainingDist / totalDist).coerceIn(0.0, 1.0)
+                val stepProgress = NavigationUtils.computeStepProgress(
+                    snapResult = snap,
+                    routePoints = activeRoute.points,
+                    steps = steps,
+                    traveledDistanceMeters = traveledDist,
+                    remainingDistanceMeters = remainingDist
+                )
+                return LiveNavigationState(
+                    isNavigating = true,
+                    snappedLocation = snap.snappedPoint,
+                    remainingPoints = remaining,
+                    traveledPoints = traveled,
+                    remainingDistanceMeters = remainingDist,
+                    remainingDurationSeconds = remainingDur,
+                    currentStepIndex = stepProgress?.currentStepIndex ?: 0,
+                    currentManeuver = stepProgress?.upcomingStep,
+                    nextManeuver = stepProgress?.followingStep,
+                    distanceToManeuverMeters = stepProgress?.distanceToUpcomingManeuverMeters ?: remainingDist
+                )
+            }
+        }
+
+        val initialUpcoming = when {
+            steps.size >= 2 -> steps[1]
+            steps.size == 1 -> steps[0]
+            else -> null
+        }
+        val initialFollowing = if (steps.size >= 3) steps[2] else null
+        val initialDistToManeuver = when {
+            steps.size >= 2 -> steps[0].distanceMeters
+            else -> activeRoute.distanceMeters
+        }
+
+        return LiveNavigationState(
+            isNavigating = true,
+            snappedLocation = initialSnap,
+            remainingPoints = activeRoute.points,
+            traveledPoints = emptyList(),
+            remainingDistanceMeters = activeRoute.distanceMeters,
+            remainingDurationSeconds = activeRoute.durationSeconds,
+            currentStepIndex = 0,
+            currentManeuver = initialUpcoming,
+            nextManeuver = initialFollowing,
+            distanceToManeuverMeters = initialDistToManeuver
+        )
+    }
+
+    fun startLiveNavigation() {
+        val state = _uiState.value
+        val activeRoute = state.routeState.activeRoute ?: return
+        val userLoc = state.userLocation
+        offRouteCount = 0
+        cueTracker.reset()
+
+        val initialNavState = buildInitialNavigationState(
+            activeRoute = activeRoute,
+            userLat = userLoc?.latitude,
+            userLng = userLoc?.longitude
+        )
+
         _uiState.update { currentState ->
             currentState.copy(
                 routeState = currentState.routeState.copy(
-                    navigationState = LiveNavigationState(
-                        isNavigating = true,
-                        snappedLocation = initialSnap,
-                        remainingPoints = activeRoute.points,
-                        traveledPoints = emptyList(),
-                        remainingDistanceMeters = activeRoute.distanceMeters,
-                        remainingDurationSeconds = activeRoute.durationSeconds
-                    )
+                    navigationState = initialNavState
                 )
             )
+        }
+
+        if (state.isVoiceGuidanceEnabled) {
+            val departStep = activeRoute.steps.firstOrNull()
+            val upcoming = initialNavState.currentManeuver
+            val startAnnouncement = buildString {
+                append("Starting navigation to ${activeRoute.destinationName}.")
+                if (departStep != null) {
+                    append(" ${departStep.instruction}.")
+                }
+                if (upcoming != null && upcoming != departStep) {
+                    val cue = ManeuverFormatter.formatSpokenAnnouncement(
+                        step = upcoming,
+                        distanceMeters = initialNavState.distanceToManeuverMeters,
+                        speedUnit = state.speedUnit,
+                        isImmediate = initialNavState.distanceToManeuverMeters <= 45.0
+                    )
+                    append(" $cue")
+                }
+            }
+            addGeekLog(GeekLogType.ROUTE, "Voice Guidance", startAnnouncement)
+            voiceSpeaker?.speak(startAnnouncement, flush = true)
         }
     }
 
     fun stopLiveNavigation() {
+        offRouteCount = 0
+        cueTracker.reset()
+        voiceSpeaker?.stop()
         _uiState.update { currentState ->
             currentState.copy(
                 routeState = currentState.routeState.copy(
@@ -797,6 +1020,9 @@ class MapViewModel(
 
     fun clearRoute() {
         routeJob?.cancel()
+        offRouteCount = 0
+        cueTracker.reset()
+        voiceSpeaker?.stop()
         _uiState.update { currentState ->
             currentState.copy(
                 routeState = RouteState()
@@ -933,5 +1159,6 @@ class MapViewModel(
         stopLocationUpdates()
         searchJob?.cancel()
         routeJob?.cancel()
+        voiceSpeaker?.shutdown()
     }
 }

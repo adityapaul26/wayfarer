@@ -436,6 +436,235 @@ class MapViewModelTest {
         assertFalse(testViewModel.uiState.value.showSpeedometerInFreeDrive)
         assertFalse(fakePrefsRepo.preferences.showSpeedometerInFreeDrive)
     }
+
+    @Test
+    fun setVoiceGuidanceEnabled_updatesStatePersistsAndStopsSpeakerWhenMuted() {
+        val fakePrefsRepo = FakeUserPreferencesRepository()
+        val fakeSpeaker = FakeVoiceSpeaker()
+        val testViewModel = MapViewModel(
+            geocodingRepository = fakeGeocodingRepository,
+            routeRepository = fakeRouteRepository,
+            userPreferencesRepository = fakePrefsRepo,
+            voiceSpeaker = fakeSpeaker
+        )
+
+        assertTrue(testViewModel.uiState.value.isVoiceGuidanceEnabled)
+        testViewModel.setVoiceGuidanceEnabled(false)
+
+        assertFalse(testViewModel.uiState.value.isVoiceGuidanceEnabled)
+        assertFalse(fakePrefsRepo.preferences.isVoiceGuidanceEnabled)
+        assertTrue(fakeSpeaker.stopCalledCount > 0)
+
+        testViewModel.toggleVoiceGuidance()
+        assertTrue(testViewModel.uiState.value.isVoiceGuidanceEnabled)
+        assertTrue(fakePrefsRepo.preferences.isVoiceGuidanceEnabled)
+    }
+
+    @Test
+    fun startLiveNavigation_setsInitialManeuverAndSpeaksWhenVoiceEnabled() = runTest {
+        val fakeSpeaker = FakeVoiceSpeaker()
+        val testViewModel = MapViewModel(
+            geocodingRepository = fakeGeocodingRepository,
+            routeRepository = fakeRouteRepository,
+            voiceSpeaker = fakeSpeaker
+        )
+
+        val p0 = LatLng(22.5700, 88.3600)
+        val p1 = LatLng(22.5730, 88.3600) // ~333m north
+        val p2 = LatLng(22.5730, 88.3630) // ~308m east
+        val steps = listOf(
+            com.adityapaul.wayfarer.data.route.RouteStep(
+                index = 0,
+                instruction = "Head north on Strand Road",
+                shortInstruction = "Head north",
+                streetName = "Strand Road",
+                distanceMeters = 333.0,
+                durationSeconds = 40.0,
+                maneuverLocation = p0,
+                maneuverType = com.adityapaul.wayfarer.data.route.ManeuverType.DEPART,
+                maneuverModifier = com.adityapaul.wayfarer.data.route.ManeuverModifier.NONE,
+                routePointStartIndex = 0,
+                cumulativeDistanceStartMeters = 0.0,
+                cumulativeDistanceEndMeters = 333.0
+            ),
+            com.adityapaul.wayfarer.data.route.RouteStep(
+                index = 1,
+                instruction = "Turn right onto MG Road",
+                shortInstruction = "Turn right",
+                streetName = "MG Road",
+                distanceMeters = 308.0,
+                durationSeconds = 35.0,
+                maneuverLocation = p1,
+                maneuverType = com.adityapaul.wayfarer.data.route.ManeuverType.TURN,
+                maneuverModifier = com.adityapaul.wayfarer.data.route.ManeuverModifier.RIGHT,
+                routePointStartIndex = 1,
+                cumulativeDistanceStartMeters = 333.0,
+                cumulativeDistanceEndMeters = 641.0
+            ),
+            com.adityapaul.wayfarer.data.route.RouteStep(
+                index = 2,
+                instruction = "Arrive at Destination",
+                shortInstruction = "Arrive",
+                streetName = "Destination",
+                distanceMeters = 0.0,
+                durationSeconds = 0.0,
+                maneuverLocation = p2,
+                maneuverType = com.adityapaul.wayfarer.data.route.ManeuverType.ARRIVE,
+                maneuverModifier = com.adityapaul.wayfarer.data.route.ManeuverModifier.NONE,
+                routePointStartIndex = 2,
+                cumulativeDistanceStartMeters = 641.0,
+                cumulativeDistanceEndMeters = 641.0
+            )
+        )
+
+        fakeRouteRepository.routeResult = Result.success(
+            RouteResult(
+                originName = "Start",
+                destinationName = "Destination",
+                points = listOf(p0, p1, p2),
+                distanceMeters = 641.0,
+                durationSeconds = 75.0,
+                steps = steps
+            )
+        )
+
+        testViewModel.startRoutePlanning()
+        testViewModel.selectOrigin(SearchResult(1L, "Start", "S", null, p0.latitude, p0.longitude))
+        testViewModel.selectDestination(SearchResult(2L, "Destination", "D", null, p2.latitude, p2.longitude))
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        testViewModel.startLiveNavigation()
+
+        val navState = testViewModel.uiState.value.routeState.navigationState
+        assertTrue(navState.isNavigating)
+        assertEquals("Turn right onto MG Road", navState.currentManeuver?.instruction)
+        assertEquals("Arrive at Destination", navState.nextManeuver?.instruction)
+        assertTrue(fakeSpeaker.spokenTexts.isNotEmpty())
+        assertTrue(fakeSpeaker.spokenTexts.last().contains("Starting navigation to Destination"))
+    }
+
+    @Test
+    fun processCoordinateNavigation_advancesStepsAndAnnouncesArrival() = runTest {
+        val fakeSpeaker = FakeVoiceSpeaker()
+        val testViewModel = MapViewModel(
+            geocodingRepository = fakeGeocodingRepository,
+            routeRepository = fakeRouteRepository,
+            voiceSpeaker = fakeSpeaker
+        )
+
+        val p0 = LatLng(22.5700, 88.3600)
+        val p1 = LatLng(22.5730, 88.3600) // ~333m north
+        val p2 = LatLng(22.5730, 88.3630) // ~308m east
+        val steps = listOf(
+            com.adityapaul.wayfarer.data.route.RouteStep(
+                index = 0,
+                instruction = "Head north on Strand Road",
+                shortInstruction = "Head north",
+                streetName = "Strand Road",
+                distanceMeters = 333.0,
+                durationSeconds = 40.0,
+                maneuverLocation = p0,
+                maneuverType = com.adityapaul.wayfarer.data.route.ManeuverType.DEPART,
+                maneuverModifier = com.adityapaul.wayfarer.data.route.ManeuverModifier.NONE,
+                routePointStartIndex = 0,
+                cumulativeDistanceStartMeters = 0.0,
+                cumulativeDistanceEndMeters = 333.0
+            ),
+            com.adityapaul.wayfarer.data.route.RouteStep(
+                index = 1,
+                instruction = "Turn right onto MG Road",
+                shortInstruction = "Turn right",
+                streetName = "MG Road",
+                distanceMeters = 308.0,
+                durationSeconds = 35.0,
+                maneuverLocation = p1,
+                maneuverType = com.adityapaul.wayfarer.data.route.ManeuverType.TURN,
+                maneuverModifier = com.adityapaul.wayfarer.data.route.ManeuverModifier.RIGHT,
+                routePointStartIndex = 1,
+                cumulativeDistanceStartMeters = 333.0,
+                cumulativeDistanceEndMeters = 641.0
+            ),
+            com.adityapaul.wayfarer.data.route.RouteStep(
+                index = 2,
+                instruction = "Arrive at Destination",
+                shortInstruction = "Arrive",
+                streetName = "Destination",
+                distanceMeters = 0.0,
+                durationSeconds = 0.0,
+                maneuverLocation = p2,
+                maneuverType = com.adityapaul.wayfarer.data.route.ManeuverType.ARRIVE,
+                maneuverModifier = com.adityapaul.wayfarer.data.route.ManeuverModifier.NONE,
+                routePointStartIndex = 2,
+                cumulativeDistanceStartMeters = 641.0,
+                cumulativeDistanceEndMeters = 641.0
+            )
+        )
+
+        fakeRouteRepository.routeResult = Result.success(
+            RouteResult(
+                originName = "Start",
+                destinationName = "Destination",
+                points = listOf(p0, p1, p2),
+                distanceMeters = 641.0,
+                durationSeconds = 75.0,
+                steps = steps
+            )
+        )
+
+        testViewModel.startRoutePlanning()
+        testViewModel.selectOrigin(SearchResult(1L, "Start", "S", null, p0.latitude, p0.longitude))
+        testViewModel.selectDestination(SearchResult(2L, "Destination", "D", null, p2.latitude, p2.longitude))
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        testViewModel.startLiveNavigation()
+        fakeSpeaker.spokenTexts.clear()
+
+        // 1. Approach first turn (~22m before p1)
+        testViewModel.processCoordinateNavigation(22.5728, 88.3600)
+        var navState = testViewModel.uiState.value.routeState.navigationState
+        assertEquals(0, navState.currentStepIndex)
+        assertEquals("Turn right onto MG Road", navState.currentManeuver?.instruction)
+        assertTrue(fakeSpeaker.spokenTexts.any { it.contains("Turn right onto MG Road") })
+
+        // 2. Turn onto MG Road (segment 1)
+        fakeSpeaker.spokenTexts.clear()
+        testViewModel.processCoordinateNavigation(22.5730, 88.3610)
+        navState = testViewModel.uiState.value.routeState.navigationState
+        assertEquals(1, navState.currentStepIndex)
+        assertEquals("Arrive at Destination", navState.currentManeuver?.instruction)
+        assertNull(navState.nextManeuver)
+        assertFalse(navState.hasArrived)
+
+        // 3. Arrive within 25m of destination p2
+        fakeSpeaker.spokenTexts.clear()
+        testViewModel.processCoordinateNavigation(22.5730, 88.36295)
+        navState = testViewModel.uiState.value.routeState.navigationState
+        assertTrue(navState.hasArrived)
+        assertTrue(fakeSpeaker.spokenTexts.any { it.contains("You have arrived at Destination") })
+
+        // 4. Subsequent update at arrival should NOT repeat arrival announcement
+        fakeSpeaker.spokenTexts.clear()
+        testViewModel.processCoordinateNavigation(22.5730, 88.3630)
+        assertTrue(fakeSpeaker.spokenTexts.isEmpty())
+    }
+}
+
+private class FakeVoiceSpeaker : com.adityapaul.wayfarer.data.route.VoiceSpeaker {
+    val spokenTexts = mutableListOf<String>()
+    var stopCalledCount = 0
+    var shutdownCalledCount = 0
+
+    override fun speak(text: String, flush: Boolean) {
+        spokenTexts.add(text)
+    }
+
+    override fun stop() {
+        stopCalledCount++
+    }
+
+    override fun shutdown() {
+        shutdownCalledCount++
+    }
 }
 
 private class FakeUserPreferencesRepository : com.adityapaul.wayfarer.data.settings.UserPreferencesRepository {
@@ -469,6 +698,10 @@ private class FakeUserPreferencesRepository : com.adityapaul.wayfarer.data.setti
 
     override fun saveShowSpeedometerInFreeDrive(show: Boolean) {
         preferences = preferences.copy(showSpeedometerInFreeDrive = show)
+    }
+
+    override fun saveVoiceGuidanceEnabled(enabled: Boolean) {
+        preferences = preferences.copy(isVoiceGuidanceEnabled = enabled)
     }
 }
 
